@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ReasoningVLM: Multi-step SFT + online GRPO for Qwen2.5-VL direct 10-DoF robotic manipulation in SimplerEnv.">
+  <title>ReasoningVLM · SFT + Online GRPO for Direct VLM Robot Control</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="studio.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#top">REASONING-VLM</a>
+  <nav aria-label="Page sections">
+    <a href="#method">Method</a>
+    <a href="#studio">Simulation Studio</a>
+    <a href="#architecture">System</a>
+    <a href="#quickstart">Quickstart</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <p class="label">SFT + Multi-Step Online GRPO · SimplerEnv</p>
+    <h1>Direct Robot Action Generation with Reasoning Vision-Language Models</h1>
+    <p class="authors"><a href="https://cuhkwilliam.github.io/">Weiliang Tang</a> · ReasoningVLM</p>
+    <p class="intro">
+      Starting from geometric chain-of-thought SFT on <strong>Qwen2.5-VL</strong>, ReasoningVLM runs
+      <strong>multi-turn online GRPO</strong> directly inside <strong>SimplerEnv</strong>. At every turn, the VLM inspects
+      RGB observations and 3D object frames, reasons in <code>&lt;think&gt;</code>, and emits a 10-DoF gripper target
+      <code>ACTION: np.array([...])</code> executed closed-loop by a bounded delta controller.
+    </p>
+    <div class="actions">
+      <a class="button primary" href="#studio">Explore Simulation Studio</a>
+      <a class="button" href="#architecture">8-GPU GRPO Architecture</a>
+      <a class="button" href="https://github.com/CUHKWilliam/ReasoningVLM">GitHub</a>
+    </div>
+
+    <figure class="figure hero-figure">
+      <svg class="pipeline-svg" viewBox="0 0 1040 245" role="img" aria-label="ReasoningVLM closed-loop SFT and online GRPO pipeline">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#136444"/>
+          </marker>
+          <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#496357"/>
+          </marker>
+        </defs>
+        <rect x="12" y="28" width="210" height="128" rx="12" fill="#eef5f0" stroke="#136444" stroke-width="1.8"/>
+        <text x="28" y="56" font-size="12" font-weight="700" fill="#136444">1 · OBSERVATION &amp; 3D STATE</text>
+        <text x="28" y="80" font-size="14" font-weight="700" fill="#142820">SimplerEnv Scene</text>
+        <text x="28" y="102" font-size="12" fill="#496357">• RGB image (280×280)</text>
+        <text x="28" y="120" font-size="12" fill="#496357">• Object 3D pos, dims, axes</text>
+        <text x="28" y="138" font-size="12" fill="#496357">• Gripper frame (base)</text>
+
+        <line x1="222" y1="92" x2="262" y2="92" stroke="#136444" stroke-width="2" marker-end="url(#arrow)"/>
+
+        <rect x="268" y="28" width="240" height="128" rx="12" fill="#142a23" stroke="#136444" stroke-width="1.8"/>
+        <text x="284" y="56" font-size="12" font-weight="700" fill="#9fe0be">2 · SFT + ONLINE GRPO POLICY</text>
+        <text x="284" y="80" font-size="14" font-weight="700" fill="#ffffff">Qwen2.5-VL-7B (vLLM)</text>
+        <text x="284" y="102" font-size="12" fill="#d1e6da">• &lt;think&gt; Geometric CoT &lt;/think&gt;</text>
+        <text x="284" y="120" font-size="12" fill="#d1e6da">• Visual reflection on feedback</text>
+        <text x="284" y="138" font-size="12" fill="#9fe0be">• G=8 parallel rollouts / step</text>
+
+        <line x1="508" y1="92" x2="548" y2="92" stroke="#136444" stroke-width="2" marker-end="url(#arrow)"/>
+
+        <rect x="554" y="28" width="228" height="128" rx="12" fill="#eef5f0" stroke="#136444" stroke-width="1.8"/>
+        <text x="570" y="56" font-size="12" font-weight="700" fill="#136444">3 · DIRECT 10-DOF ACTION</text>
+        <text x="570" y="80" font-size="14" font-weight="700" fill="#142820">ACTION: np.array(10)</text>
+        <text x="570" y="102" font-size="12" fill="#496357">• Target XYZ (3)</text>
+        <text x="570" y="120" font-size="12" fill="#496357">• Longitudinal + Binormal (6)</text>
+        <text x="570" y="138" font-size="12" fill="#496357">• Gripper open/close (1)</text>
+
+        <line x1="782" y1="92" x2="822" y2="92" stroke="#136444" stroke-width="2" marker-end="url(#arrow)"/>
+
+        <rect x="828" y="28" width="200" height="128" rx="12" fill="#eef5f0" stroke="#136444" stroke-width="1.8"/>
+        <text x="844" y="56" font-size="12" font-weight="700" fill="#136444">4 · CONTROL &amp; REWARD</text>
+        <text x="844" y="80" font-size="14" font-weight="700" fill="#142820">7-DoF Delta Step</text>
+        <text x="844" y="102" font-size="12" fill="#496357">• Clip Δpos≤0.03, Δrot≤0.09</text>
+        <text x="844" y="120" font-size="12" fill="#496357">• Up to 50 physics substeps</text>
+        <text x="844" y="138" font-size="12" fill="#136444">• r = 1.0 (done) / dense_r</text>
+
+        <path d="M 928 156 L 928 206 L 388 206 L 388 164" fill="none" stroke="#496357" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow-muted)"/>
+        <rect x="492" y="191" width="328" height="28" rx="6" fill="#ffffff" stroke="#d4e0d7"/>
+        <text x="656" y="209" text-anchor="middle" font-size="12" font-weight="650" fill="#142820">Multi-turn RGB feedback → GRPO Advantage Aᵢ → ZeRO-3 Weight Sync</text>
+      </svg>
+      <figcaption>Closed-loop SFT + multi-step online GRPO pipeline coupling Qwen2.5-VL directly with SimplerEnv physics execution.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap section" id="method">
+    <p class="label">Method</p>
+    <h2>From SFT warm-start to closed-loop GRPO control</h2>
+    <div class="method-grid">
+      <article>
+        <h3>1. Geometric CoT SFT</h3>
+        <p>
+          Collect multi-turn reasoning trajectories in SimplerEnv (<code>scripts/generate_sft_data.py</code>) pairing RGB frames,
+          PCA-derived object principal axes, and step-by-step <code>&lt;think&gt;</code> calculations that terminate in a valid
+          10-DoF <code>ACTION:</code> line.
+        </p>
+      </article>
+      <article>
+        <h3>2. Multi-Turn Online GRPO</h3>
+        <p>
+          For each scene, sample <code>G=8</code> full multi-turn trajectories online via dedicated vLLM workers. Compute
+          group-relative advantages <code>Aᵢ = rᵢ − mean(r)</code> and apply policy gradients only over assistant tokens using
+          a turn-aware <code>completion_mask</code>.
+        </p>
+      </article>
+      <article>
+        <h3>3. Direct 10-DoF Tracking</h3>
+        <p>
+          Each emitted <code>ACTION: np.array([x,y,z, long, binormal, grip])</code> is tracked by
+          <code>calculate_delta_action()</code> via rigid rotation estimation (<code>estimateAffine3D</code>) and bounded 7-DoF
+          steps, returning new RGB frames for visual self-correction.
+        </p>
+      </article>
+    </div>
+    <p class="lineage">
+      Unlike symbolic cost-solver pipelines (GeoManip / SEAM) that call an external optimizer over segmented point clouds,
+      <strong>ReasoningVLM</strong> trains the VLM policy end-to-end with online RL rewards so the model directly outputs
+      executable 10-DoF gripper targets and adapts across closed-loop turns.
+    </p>
+  </section>
+
+  <section class="studio-band section" id="studio">
+    <div class="wrap">
+      <p class="label">Interactive Simulation Studio · 仿真选项卡</p>
+      <h2>Inspect multi-turn VLM reasoning and robot execution</h2>
+      <p class="subtle">
+        Switch between the interactive SimplerEnv workbench, GRPO group-advantage explorer, and 10-DoF action contract.
+      </p>
+
+      <div class="studio">
+        <div class="selector">
+          <div class="tab-bar" role="tablist" aria-label="Studio tabs">
+            <button type="button" role="tab" data-tab="workbench" aria-selected="true">Simulation Workbench · 仿真工作台</button>
+            <button type="button" role="tab" data-tab="grpo" aria-selected="false">GRPO Group Rollouts · 组内优势</button>
+            <button type="button" role="tab" data-tab="contract" aria-selected="false">10-DoF Action Contract · 动作协议</button>
+          </div>
+        </div>
+
+        <!-- TAB 1: SIMULATION WORKBENCH -->
+        <section class="simulation-panel" data-panel="workbench">
+          <div class="simulation-toolbar">
+            <label>
+              SimplerEnv Task
+              <select id="sim-task" autocomplete="off">
+                <option value="move_near">google_robot_move_near_v0 · Move blue plastic bottle near coke can</option>
+                <option value="pick_coke">google_robot_pick_coke_can · Pick horizontal coke can</option>
+                <option value="open_drawer">google_robot_open_drawer · Open middle drawer</option>
+              </select>
+            </label>
+            <div class="controls" role="group" aria-label="Simulation playback controls">
+              <button id="sim-play" type="button">Run episode</button>
+              <button id="sim-next" type="button">Next turn</button>
+              <button id="sim-reset" type="button">Reset</button>
+            </div>
+          </div>
+
+          <nav class="simulation-stages controls" id="sim-turns" aria-label="Episode turns"></nav>
+          <p id="sim-status" role="status">Ready · Turn 1 of 4</p>
+
+          <div class="simulation-grid">
+            <figure class="trajectory-panel">
+              <figcaption>3D Workspace &amp; 10-DoF Gripper Target · Drag to orbit</figcaption>
+              <canvas id="workspace-canvas" width="960" height="420" aria-label="Interactive 3D SimplerEnv workspace"></canvas>
+              <div class="trajectory-legend">
+                <span class="leg-gripper">Current gripper</span>
+                <span class="leg-target">VLM 10-DoF target</span>
+                <span class="leg-path">7-DoF tracked path</span>
+                <span class="leg-obj">Target object</span>
+                <span class="leg-goal">Receptacle / Goal</span>
+              </div>
+              <div class="telemetry-strip" id="sim-telemetry"></div>
+            </figure>
+
+            <section class="sim-card">
+              <h3>VLM Reasoning <code>&lt;think&gt;</code> &amp; Visual Feedback</h3>
+              <div class="turn-badge" id="sim-turn-badge">Turn 1 · Initial Geometric Analysis</div>
+              <pre class="think-box"><code id="sim-think"></code></pre>
+              <h3 class="subhead">Closed-loop Environment Prompt</h3>
+              <pre class="feedback-box"><code id="sim-feedback"></code></pre>
+            </section>
+
+            <section class="sim-card">
+              <h3>Direct <code>ACTION:</code> &amp; 7-DoF Controller Trace</h3>
+              <pre class="action-box"><code id="sim-action"></code></pre>
+              <div class="action-breakdown" id="sim-breakdown"></div>
+              <h3 class="subhead">Tracked 7-DoF <code>delta_action</code> &amp; Step Reward</h3>
+              <pre class="controller-box"><code id="sim-controller"></code></pre>
+            </section>
+          </div>
+        </section>
+
+        <!-- TAB 2: GRPO GROUP ROLLOUTS -->
+        <section class="simulation-panel" data-panel="grpo" hidden>
+          <div class="simulation-toolbar">
+            <label>
+              Training Step Snapshot
+              <select id="grpo-step-select" autocomplete="off">
+                <option value="early">Step 12 · Early GRPO (high variance, exploration)</option>
+                <option value="mid">Step 65 · Mid GRPO (self-correction emerges)</option>
+                <option value="late">Step 113 · Converged GRPO (stable 10-DoF grasps)</option>
+              </select>
+            </label>
+            <div class="grpo-summary" id="grpo-summary"></div>
+          </div>
+
+          <div class="grpo-layout">
+            <div class="sim-card">
+              <h3>Group Rollout Rewards &amp; Relative Advantages (<code>G = 8</code>)</h3>
+              <div id="grpo-bars" class="grpo-bars"></div>
+              <p class="card-note">
+                Advantages are computed per prompt group: <code>Aᵢ = rᵢ − mean(r₁..r₈)</code>.
+                Sequences exceeding <code>MAX_TOKEN_NUM − 200</code> (9800 tokens) receive a <code>−2.0</code> length penalty.
+              </p>
+            </div>
+            <div class="sim-card">
+              <h3>Multi-Turn <code>completion_mask</code> Gradient Attribution</h3>
+              <div id="grpo-mask-viz" class="mask-viz"></div>
+              <pre class="controller-box"><code id="grpo-formula"></code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: 10-DOF ACTION CONTRACT -->
+        <section class="simulation-panel" data-panel="contract" hidden>
+          <div class="contract-grid">
+            <div class="sim-card">
+              <h3>Input Prompt Schema (<code>prepare_prompt</code>)</h3>
+              <pre><code id="contract-prompt"></code></pre>
+            </div>
+            <div class="sim-card">
+              <h3>10-DoF Action Vector &amp; Controller Bounds</h3>
+              <table class="spec-table">
+                <thead>
+                  <tr><th>Index</th><th>Field</th><th>Frame / Meaning</th><th>Controller Handling</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>0..2</code></td><td><code>x, y, z</code></td><td>Gripper center in robot base frame (m)</td><td><code>clip(target - curr, ±0.03)</code></td></tr>
+                  <tr><td><code>3..5</code></td><td><code>long_axis</code></td><td>Unit vector along gripper approach direction</td><td>Rigid 3D rotation via <code>estimateAffine3D</code></td></tr>
+                  <tr><td><code>6..8</code></td><td><code>binormal</code></td><td>Unit vector along finger opening/closing axis</td><td>Clipped Euler <code>Δrot ∈ [-0.09, +0.09]</code></td></tr>
+                  <tr><td><code>9</code></td><td><code>gripper</code></td><td><code>0</code> = open, <code>1</code> = close</td><td>Mapped to Google Robot <code>-1 / +1</code> or WidowX <code>+1 / -1</code></td></tr>
+                </tbody>
+              </table>
+              <p class="card-note">
+                Each <code>ACTION:</code> line is parsed safely with regex float extraction (<code>get_actions_from_response</code>)
+                and tracked for up to <code>max_step_cnt = 50</code> physics steps until <code>‖action[:6]‖ &lt; 0.005</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="architecture">
+    <p class="label">System Architecture</p>
+    <h2>Decoupled 8-GPU DeepSpeed ZeRO-3 + vLLM Rollout Engine</h2>
+    <p>
+      To avoid memory contention between SimplerEnv rendering, vLLM KV-caches, and ZeRO-3 optimizer states,
+      ReasoningVLM decouples training ranks from rollout/simulation workers and synchronizes full model weights
+      after each optimizer step.
+    </p>
+    <div class="result-grid">
+      <div><strong>GPUs 0–3</strong><span>DeepSpeed ZeRO-3 CPU Offload · Qwen2.5-VL-7B GRPO updates</span></div>
+      <div><strong>GPUs 4–7</strong><span>vLLM + SimplerEnv workers · Online multi-turn generation &amp; physics</span></div>
+      <div><strong>G = 8</strong><span>Parallel multi-turn episodes per scene · Up to 5 closed-loop turns</span></div>
+    </div>
+  </section>
+
+  <section class="wrap section quickstart" id="quickstart">
+    <p class="label">Reproducibility</p>
+    <h2>Environment Setup &amp; Launch Commands</h2>
+    <div class="quickstart-grid">
+      <div class="qs-card">
+        <h3>1. One-Shot Environment Setup</h3>
+        <pre><code>bash scripts/setup_env.sh
+conda activate reasoning_vlm
+python -c "import torch, transformers, trl, vllm, simpler_env, open_r1; print('OK')"</code></pre>
+      </div>
+      <div class="qs-card">
+        <h3>2. Launch vLLM + SimplerEnv Workers (Terminal 1)</h3>
+        <pre><code>MODEL_ID=/path/to/Qwen2.5-VL-7B-sft-simpler \
+SIMPLER_ENV_NAMES="google_robot_move_near_v0" \
+GPU_OFFSET=4 NUM_PROCESSES=4 \
+bash scripts/dist_run_vllm_services.sh</code></pre>
+      </div>
+      <div class="qs-card">
+        <h3>3. Launch Multi-Step Online GRPO (Terminal 2)</h3>
+        <pre><code>MODEL_PATH=/path/to/Qwen2.5-VL-7B-sft-simpler \
+OUTPUT_DIR=./outputs/qwen2.5_vl_7b_grpo_move_near \
+SIMPLER_ENV_NAMES="google_robot_move_near_v0" \
+TRAIN_GPUS=0,1,2,3 NPROC_PER_NODE=4 \
+bash scripts/train_vlm_simpler.sh</code></pre>
+      </div>
+      <div class="qs-card">
+        <h3>4. Single-GPU Evaluation</h3>
+        <pre><code>CUDA_VISIBLE_DEVICES=0 python scripts/eval_single_scene.py \
+  --model_path ./outputs/qwen2.5_vl_7b_grpo_move_near/checkpoint-100 \
+  --env google_robot_move_near_v0 \
+  --num_episodes 10</code></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <a href="https://github.com/CUHKWilliam/ReasoningVLM">ReasoningVLM GitHub</a>
+  <a href="https://cuhkwilliam.github.io/seam/">SEAM Project</a>
+  <a href="https://cuhkwilliam.github.io/">Homepage</a>
+</footer>
+</body>
+</html>

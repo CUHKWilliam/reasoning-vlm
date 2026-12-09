@@ -71,6 +71,103 @@ figcaption { margin-top: .75rem; color: var(--muted); font-size: .92rem; }
 .result-grid strong { display: block; font-size: clamp(1.7rem, 4.2vw, 2.7rem); line-height: 1.15; color: var(--green); }
 .result-grid span { display: block; margin-top: .4rem; color: var(--muted); }
 
+.architecture {
+  margin: 1.5rem 0 0;
+  padding: clamp(.85rem, 2.5vw, 1.7rem);
+  border: 1px solid var(--border);
+  border-radius: .85rem;
+  background: #fff;
+}
+.architecture-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, .46fr) minmax(0, 1.14fr);
+  align-items: stretch;
+}
+.architecture-pool {
+  --pool-bg: #edf5ef;
+  --pool-border: #c4dbcb;
+  --pool-ink: #22563e;
+  min-width: 0;
+  padding: clamp(.85rem, 1.65vw, 1.25rem);
+  background: var(--pool-bg);
+  border: 1px solid var(--pool-border);
+  border-radius: .65rem;
+}
+.architecture-train { display: flex; flex-direction: column; }
+.architecture-rollout {
+  --pool-bg: #edf3fa;
+  --pool-border: #c7d9ed;
+  --pool-ink: #274f78;
+}
+.architecture-pool header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .7rem;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: .9rem;
+  color: var(--pool-ink);
+}
+.architecture-pool header span {
+  font: 650 .76rem/1.4 ui-monospace, monospace;
+  white-space: nowrap;
+}
+.architecture-card {
+  padding: .85rem 1rem;
+  border: 1px solid var(--pool-border);
+  border-radius: .5rem;
+  background: #fff;
+}
+.architecture-train .architecture-card { margin-block: auto; }
+.architecture-card strong, .architecture-card small { display: block; }
+.architecture-card small { color: var(--pool-ink); }
+.architecture-card p, .architecture-steps {
+  margin: .55rem 0 0;
+  font-size: .9rem;
+}
+.architecture-steps { padding-left: 1.25rem; }
+.architecture-steps li + li { margin-top: .35rem; }
+.architecture-loop-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem 1rem;
+  padding-block: .3rem;
+  color: var(--pool-ink);
+  font-size: .78rem;
+  font-weight: 650;
+}
+.architecture-loop-links span { font-size: 1rem; }
+.architecture-note { margin: .65rem 0 0; color: var(--pool-ink); font-size: .78rem; }
+.architecture-ipc {
+  align-self: center;
+  display: grid;
+  gap: .65rem;
+  color: #274f78;
+  text-align: center;
+  font-size: .79rem;
+  font-weight: 650;
+}
+.architecture-ipc code {
+  justify-self: center;
+  padding: .18rem .45rem;
+  border-radius: .25rem;
+  background: #f1f3f3;
+  color: var(--muted);
+}
+.architecture-route { display: grid; gap: .35rem; line-height: 1.35; }
+.architecture-update { color: #825214; }
+.architecture-arrow { position: relative; border-top: 2px solid currentColor; }
+.architecture-update .architecture-arrow { border-top-style: dashed; }
+.architecture-arrow::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  border: 4px solid transparent;
+}
+.architecture-arrow.forward::after { right: 0; border-left-color: currentColor; border-right: 0; }
+.architecture-arrow.backward::after { left: 0; border-right-color: currentColor; border-left: 0; }
+
 /* Studio Band */
 .studio-band { background: var(--dark); color: white; }
 .studio-band .label { color: #9fe0be; }
@@ -199,6 +296,22 @@ footer.wrap { display: flex; gap: 1.25rem; flex-wrap: wrap; border-top: 1px soli
 @media (max-width: 860px) {
   .method-grid, .result-grid, .simulation-grid, .grpo-layout, .contract-grid, .quickstart-grid { grid-template-columns: 1fr; }
   .telemetry-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .architecture-map { grid-template-columns: 1fr; }
+  .architecture-ipc {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .35rem 1rem;
+    padding: .55rem .35rem;
+  }
+  .architecture-ipc code { grid-column: 1 / -1; }
+  .architecture-route {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    text-align: left;
+  }
+  .architecture-update .architecture-arrow { grid-column: 1; grid-row: 1; }
+  .architecture-arrow { width: 1rem; transform: rotate(90deg); }
 }
 @media (max-width: 600px) {
   .wrap { width: calc(100% - 1.6rem); }

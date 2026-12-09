@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="ReasoningVLM: Multi-step SFT + online GRPO for Qwen2.5-VL direct 10-DoF robotic manipulation in SimplerEnv.">
   <title>ReasoningVLM · SFT + Online GRPO for Direct VLM Robot Control</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
   <script type="module" src="studio.js"></script>
 </head>
 <body>
@@ -258,17 +258,61 @@
 
   <section class="wrap section" id="architecture">
     <p class="label">System Architecture</p>
-    <h2>Decoupled 8-GPU DeepSpeed ZeRO-3 + vLLM Rollout Engine</h2>
-    <p>
-      To avoid memory contention between SimplerEnv rendering, vLLM KV-caches, and ZeRO-3 optimizer states,
-      ReasoningVLM decouples training ranks from rollout/simulation workers and synchronizes full model weights
-      after each optimizer step.
-    </p>
-    <div class="result-grid">
-      <div><strong>GPUs 0–3</strong><span>DeepSpeed ZeRO-3 CPU Offload · Qwen2.5-VL-7B GRPO updates</span></div>
-      <div><strong>GPUs 4–7</strong><span>vLLM + SimplerEnv workers · Online multi-turn generation &amp; physics</span></div>
-      <div><strong>G = 8</strong><span>Parallel multi-turn episodes per scene · Up to 5 closed-loop turns</span></div>
-    </div>
+    <h2>Distributed online GRPO</h2>
+    <figure class="architecture">
+      <div class="architecture-map">
+        <section class="architecture-pool architecture-train" aria-label="Training pool">
+          <header><h3>Training pool</h3><span>GPU 0–3</span></header>
+          <div class="architecture-card">
+            <strong>GRPO trainer</strong>
+            <small>Qwen2.5-VL · DeepSpeed ZeRO-3</small>
+            <ol class="architecture-steps">
+              <li>Score grouped rollouts</li>
+              <li>Compute group-relative advantages</li>
+              <li>Update the policy with a token mask</li>
+            </ol>
+          </div>
+        </section>
+
+        <div class="architecture-ipc" aria-label="Trainer–worker communication">
+          <code>.vllm_comm</code>
+          <div class="architecture-route architecture-update">
+            <span>Rollout requests<br>Policy weights</span>
+            <span class="architecture-arrow forward" aria-hidden="true"></span>
+          </div>
+          <div class="architecture-route">
+            <span class="architecture-arrow backward" aria-hidden="true"></span>
+            <span>Model responses<br>Simulator feedback</span>
+          </div>
+        </div>
+
+        <section class="architecture-pool architecture-rollout" aria-label="Rollout and simulation pool">
+          <header><h3>Rollout &amp; simulation pool</h3><span>GPU 4–7</span></header>
+          <div class="architecture-loop">
+            <div class="architecture-card">
+              <strong>Policy inference</strong>
+              <small>vLLM · Qwen2.5-VL</small>
+              <p>Generate a target end-effector pose and gripper command.</p>
+            </div>
+            <div class="architecture-loop-links">
+              <div><span aria-hidden="true">↓</span> 10-value action target</div>
+              <div><span aria-hidden="true">↑</span> RGB &amp; state feedback</div>
+            </div>
+            <div class="architecture-card">
+              <strong>Physics simulation</strong>
+              <small>SimplerEnv · Google Robot</small>
+              <p>Convert the target to delta controls and step the environment.</p>
+            </div>
+          </div>
+          <p class="architecture-note">The trainer relays each action and observation through IPC.</p>
+        </section>
+      </div>
+      <figcaption>
+        Recommended 8-GPU layout. The SFT checkpoint initializes the policy, and the trainer
+        refreshes rollout weights when the optimizer step advances.
+        Diagram layout inspired by <a href="https://rlinf.readthedocs.io/en/latest/rst_source/concepts/overview.html">RLinf’s architecture overview</a>.
+      </figcaption>
+    </figure>
   </section>
 
   <section class="wrap section quickstart" id="quickstart">

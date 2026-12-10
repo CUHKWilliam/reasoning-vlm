@@ -276,8 +276,8 @@ const GRPO_ITERS = [
     agents: [
       {
         id: "Agent 1",
-        think: "<think>Can is at [0.414, -0.311, 1.002]. Pre-grasp, descend, close(1), and lift +0.16m cleanly.</think>",
-        action: "ACTION: [0.414, -0.311, 1.152, 0,0,-1, 0,1,0, 1]",
+        think: "<think>Can lies along [0,1,0] (0.123m > 0.10m opening). Set binormal=[1,0,0] perpendicular to can axis, descend, close(1), lift +0.16m.</think>",
+        action: "ACTION: [0.414, -0.311, 1.152, 0,0,-1, 1,0,0, 1]",
         outcome: "✓ Lifted coke can (done=True)",
         tagCls: "ok",
         reward: 1.00,
@@ -289,8 +289,8 @@ const GRPO_ITERS = [
       },
       {
         id: "Agent 2",
-        think: "<think>Descend over can and close gripper fingers around body, but stop before lifting.</think>",
-        action: "ACTION: [0.414, -0.311, 1.002, 0,0,-1, 0,1,0, 1]",
+        think: "<think>Binormal=[1,0,0] across narrow 0.067m diameter, descend and close fingers around can, but stop before lifting.</think>",
+        action: "ACTION: [0.414, -0.311, 1.017, 0,0,-1, 1,0,0, 1]",
         outcome: "△ Grasped can, not lifted yet",
         tagCls: "mid",
         reward: 0.65,
@@ -302,9 +302,9 @@ const GRPO_ITERS = [
       },
       {
         id: "Agent 3",
-        think: "<think>Lower gripper toward can top with fingers still open (0) — no grasp closure.</think>",
-        action: "ACTION: [0.414, -0.311, 1.012, 0,0,-1, 0,1,0, 0]",
-        outcome: "△ Approached, gripper left open",
+        think: "<think>Use binormal=[0,1,0] parallel to can longitudinal axis (0.123m > 0.10m max opening) — fingers cannot straddle length.</think>",
+        action: "ACTION: [0.414, -0.311, 1.017, 0,0,-1, 0,1,0, 0]",
+        outcome: "△ Misaligned binormal / open",
         tagCls: "mid",
         reward: 0.25,
         probBefore: 0.27,
@@ -316,7 +316,7 @@ const GRPO_ITERS = [
       {
         id: "Agent 4",
         think: "<think>Hover high above can and hesitate without descending... [truncated / timeout]</think>",
-        action: "ACTION: [0.414, -0.311, 1.122, 0,0,-1, 0,1,0, 0]",
+        action: "ACTION: [0.414, -0.311, 1.122, 0,0,-1, 1,0,0, 0]",
         outcome: "✗ Stayed hovering / missed",
         tagCls: "fail",
         reward: -0.40,

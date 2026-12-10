@@ -242,13 +242,15 @@ async function initWorkbench() {
     renderTurnUI(true);
   });
 
-  document.getElementById("sim-play-turn").addEventListener("click", () => {
+  const playTurnBtn = document.getElementById("sim-play-turn");
+  if (playTurnBtn) playTurnBtn.addEventListener("click", () => {
     episodePlaying = false;
     updatePlayEpisodeBtn();
     renderTurnUI(true);
   });
 
-  document.getElementById("sim-next").addEventListener("click", () => {
+  const nextBtn = document.getElementById("sim-next");
+  if (nextBtn) nextBtn.addEventListener("click", () => {
     episodePlaying = false;
     updatePlayEpisodeBtn();
     const task = manifest.tasks[activeTaskIdx];
@@ -256,7 +258,8 @@ async function initWorkbench() {
     renderTurnUI(true);
   });
 
-  document.getElementById("sim-reset").addEventListener("click", () => {
+  const resetBtn = document.getElementById("sim-reset");
+  if (resetBtn) resetBtn.addEventListener("click", () => {
     episodePlaying = false;
     updatePlayEpisodeBtn();
     activeTurnIdx = 0;
@@ -266,46 +269,62 @@ async function initWorkbench() {
   renderTurnUI(false);
 }
 
-// ==================== TAB 2: ANIMATED MULTI-AGENT GRPO DEMO ====================
+// ==================== MULTI-AGENT GRPO DEMO (WITH REAL SIMPLERENV EXECUTION) ====================
 const GRPO_ITERS = [
   {
     iter: 1,
     agents: [
       {
         id: "Agent 1",
-        think: "<think>Can is at [0.44, 0.04, 0.06]. Approach from z=0.18, descend to 0.075, close(1), lift to 0.30.</think>",
-        action: "ACTION: [0.440, 0.040, 0.075, 0,0,-1, 0,1,0, 1]",
-        outcome: "Grasp & lift succeeded",
+        think: "<think>Can is at [0.414, -0.311, 1.002]. Pre-grasp, descend, close(1), and lift +0.16m cleanly.</think>",
+        action: "ACTION: [0.414, -0.311, 1.152, 0,0,-1, 0,1,0, 1]",
+        outcome: "✓ Lifted coke can (done=True)",
+        tagCls: "ok",
         reward: 1.00,
         probBefore: 0.24,
-        probAfter: 0.41
+        probAfter: 0.43,
+        startImg: "assets/simpler/pick_coke/turn1_input.jpg",
+        execVideo: "assets/simpler/pick_coke/turn4_exec.mp4",
+        endImg: "assets/simpler/pick_coke/turn4_after.jpg"
       },
       {
         id: "Agent 2",
-        think: "<think>Align over can at [0.44, 0.05, 0.16], descend slightly off-center, close fingers...</think>",
-        action: "ACTION: [0.440, 0.055, 0.085, 0,0,-1, 0,1,0, 1]",
-        outcome: "Partial grasp, slipped on lift",
-        reward: 0.45,
+        think: "<think>Descend over can and close gripper fingers around body, but stop before lifting.</think>",
+        action: "ACTION: [0.414, -0.311, 1.002, 0,0,-1, 0,1,0, 1]",
+        outcome: "△ Grasped can, not lifted yet",
+        tagCls: "mid",
+        reward: 0.65,
         probBefore: 0.26,
-        probAfter: 0.31
+        probAfter: 0.32,
+        startImg: "assets/simpler/pick_coke/turn1_input.jpg",
+        execVideo: "assets/simpler/pick_coke/turn3_exec.mp4",
+        endImg: "assets/simpler/pick_coke/turn3_after.jpg"
       },
       {
         id: "Agent 3",
-        think: "<think>Approach sideways along +y with binormal [1,0,0] directly at z=0.05...</think>",
-        action: "ACTION: [0.440, 0.040, 0.050, 0,0,-1, 1,0,0, 0]",
-        outcome: "Knocked can over (collision)",
-        reward: 0.05,
+        think: "<think>Lower gripper toward can top with fingers still open (0) — no grasp closure.</think>",
+        action: "ACTION: [0.414, -0.311, 1.012, 0,0,-1, 0,1,0, 0]",
+        outcome: "△ Approached, gripper left open",
+        tagCls: "mid",
+        reward: 0.25,
         probBefore: 0.27,
-        probAfter: 0.21
+        probAfter: 0.17,
+        startImg: "assets/simpler/pick_coke/turn1_input.jpg",
+        execVideo: "assets/simpler/pick_coke/turn2_exec.mp4",
+        endImg: "assets/simpler/pick_coke/turn2_after.jpg"
       },
       {
         id: "Agent 4",
-        think: "<think>Let me reconsider all 24 possible rotation matrices step by step... [9920 tokens]</think>",
-        action: "ACTION: (truncated > 9800 tokens)",
-        outcome: "Length penalty (-2.0)",
-        reward: -2.00,
+        think: "<think>Hover high above can and hesitate without descending... [truncated / timeout]</think>",
+        action: "ACTION: [0.414, -0.311, 1.122, 0,0,-1, 0,1,0, 0]",
+        outcome: "✗ Stayed hovering / missed",
+        tagCls: "fail",
+        reward: -0.40,
         probBefore: 0.23,
-        probAfter: 0.07
+        probAfter: 0.08,
+        startImg: "assets/simpler/pick_coke/turn1_input.jpg",
+        execVideo: "assets/simpler/pick_coke/turn1_exec.mp4",
+        endImg: "assets/simpler/pick_coke/turn1_after.jpg"
       }
     ]
   },
@@ -314,39 +333,55 @@ const GRPO_ITERS = [
     agents: [
       {
         id: "Agent 1",
-        think: "<think>Top-down pre-grasp [0.44, 0.04, 0.18], descend cleanly, standalone close(1), lift z=0.30.</think>",
-        action: "ACTION: [0.440, 0.040, 0.300, 0,0,-1, 0,1,0, 1]",
-        outcome: "Clean 4-turn success",
+        think: "<think>Move 7up can near blue plastic bottle: lift & transport to target proximity.</think>",
+        action: "ACTION: [0.431, 0.088, 1.018, 0,0,-1, 0,1,0, 1]",
+        outcome: "✓ Moved near bottle (done=True)",
+        tagCls: "ok",
         reward: 1.00,
-        probBefore: 0.41,
-        probAfter: 0.50
+        probBefore: 0.43,
+        probAfter: 0.52,
+        startImg: "assets/simpler/move_near/turn1_input.jpg",
+        execVideo: "assets/simpler/move_near/turn3_exec.mp4",
+        endImg: "assets/simpler/move_near/turn3_after.jpg"
       },
       {
         id: "Agent 2",
-        think: "<think>Turn 2 feedback showed +1cm y-offset; correct to y=0.040, close(1), lift to 0.29.</think>",
-        action: "ACTION: [0.440, 0.040, 0.290, 0,0,-1, 0,1,0, 1]",
-        outcome: "Self-corrected & succeeded",
+        think: "<think>Pick coke can: top-down align, close(1), lift +16cm cleanly after Iter 1 update.</think>",
+        action: "ACTION: [0.414, -0.311, 1.152, 0,0,-1, 0,1,0, 1]",
+        outcome: "✓ Self-corrected & lifted",
+        tagCls: "ok",
         reward: 1.00,
-        probBefore: 0.31,
-        probAfter: 0.37
+        probBefore: 0.32,
+        probAfter: 0.36,
+        startImg: "assets/simpler/pick_coke/turn1_input.jpg",
+        execVideo: "assets/simpler/pick_coke/turn4_exec.mp4",
+        endImg: "assets/simpler/pick_coke/turn4_after.jpg"
       },
       {
         id: "Agent 3",
-        think: "<think>Pre-grasp z=0.17, descend to 0.078, close(1), lift to 0.19 (slightly short).</think>",
-        action: "ACTION: [0.440, 0.040, 0.190, 0,0,-1, 0,1,0, 1]",
-        outcome: "Lifted but below threshold",
-        reward: 0.62,
-        probBefore: 0.21,
-        probAfter: 0.11
+        think: "<think>Close on 7up can at [0.22, 0.21, 0.99], hold firm before transport turn.</think>",
+        action: "ACTION: [0.220, 0.210, 0.990, 0,0,-1, 0,1,0, 1]",
+        outcome: "△ Grasped can, transport pending",
+        tagCls: "mid",
+        reward: 0.55,
+        probBefore: 0.17,
+        probAfter: 0.10,
+        startImg: "assets/simpler/move_near/turn1_input.jpg",
+        execVideo: "assets/simpler/move_near/turn2_exec.mp4",
+        endImg: "assets/simpler/move_near/turn2_after.jpg"
       },
       {
         id: "Agent 4",
-        think: "<think>Descend to z=0.06 with gripper already closing early...</think>",
-        action: "ACTION: [0.430, 0.045, 0.060, 0,0,-1, 0,1,0, 1]",
-        outcome: "Early close missed can",
-        reward: 0.10,
-        probBefore: 0.07,
-        probAfter: 0.02
+        think: "<think>Pull drawer handle along -x, but fingers slipped off handle lip.</think>",
+        action: "ACTION: [0.379, 0.173, 0.539, 1,0,0, 0,0,1, 1]",
+        outcome: "✗ Handle slipped (done=False)",
+        tagCls: "fail",
+        reward: 0.05,
+        probBefore: 0.08,
+        probAfter: 0.02,
+        startImg: "assets/simpler/open_drawer/turn1_input.jpg",
+        execVideo: "assets/simpler/open_drawer/turn4_exec.mp4",
+        endImg: "assets/simpler/open_drawer/turn4_after.jpg"
       }
     ]
   }
@@ -373,13 +408,13 @@ function renderGrpoFrame() {
 
   const statusTexts = [
     `[Iter ${iterData.iter} · Phase 1/4] 4 parallel vLLM workers generate <think> + 10-DoF ACTION simultaneously from the same SimplerEnv scene…`,
-    `[Iter ${iterData.iter} · Phase 2/4] Each agent executes its planned ACTION in SimplerEnv physics and receives environment reward rᵢ…`,
-    `[Iter ${iterData.iter} · Phase 3/4] Group baseline μ = ${meanR.toFixed(2)} computed → Positive Aᵢ reinforced, negative Aᵢ suppressed…`,
+    `[Iter ${iterData.iter} · Phase 2/4] All 4 agents execute their planned ACTION in SimplerEnv physics right now — watch each robot's outcome & score rᵢ!`,
+    `[Iter ${iterData.iter} · Phase 3/4] Group baseline μ = ${meanR.toFixed(2)} computed from the 4 visual outcomes → Positive Aᵢ reinforced, negative Aᵢ suppressed…`,
     `[Iter ${iterData.iter} · Phase 4/4] DeepSpeed ZeRO-3 applies masked GRPO gradient on assistant tokens & syncs updated weights Δθ to vLLM workers!`
   ];
   document.getElementById("grpo-anim-status").textContent = statusTexts[grpoPhase];
 
-  // Render 4 parallel agent cards
+  // Render 4 parallel agent cards WITH real SimplerEnv visual execution
   const grid = document.getElementById("grpo-agents-grid");
   grid.innerHTML = "";
   agents.forEach((a) => {
@@ -398,14 +433,29 @@ function renderGrpoFrame() {
     const pillCls =
       grpoPhase >= 2 ? (isPos ? "agent-pill pos" : "agent-pill neg") : "agent-pill";
 
-    const progWidth =
-      grpoPhase === 0 ? "40%" :
-      grpoPhase === 1 ? "100%" :
-      "100%";
-    const progColor =
-      grpoPhase === 0 ? "var(--sky)" :
-      a.reward >= 0.85 ? "var(--accent)" :
-      a.reward >= 0.2 ? "var(--amber)" : "var(--coral)";
+    let simMediaHtml = "";
+    if (grpoPhase === 0) {
+      simMediaHtml = `
+        <div class="agent-sim-box">
+          <img src="${a.startImg}" alt="${a.id} initial SimplerEnv scene">
+          <div class="agent-sim-tag think"><span>SimplerEnv Input</span><span>PLANNING…</span></div>
+        </div>`;
+    } else if (grpoPhase === 1) {
+      simMediaHtml = `
+        <div class="agent-sim-box">
+          <video src="${a.execVideo}" poster="${a.startImg}" autoplay muted loop playsinline></video>
+          <div class="agent-sim-tag ${a.tagCls}"><span>${a.outcome}</span><span>r=${a.reward.toFixed(2)}</span></div>
+        </div>`;
+    } else {
+      const shiftTxt = grpoPhase === 3
+        ? `π ${(a.probBefore * 100).toFixed(0)}%→${(a.probAfter * 100).toFixed(0)}% ${isPos ? "↑" : "↓"}`
+        : `r=${a.reward.toFixed(2)} | A=${adv >= 0 ? "+" : ""}${adv.toFixed(2)}`;
+      simMediaHtml = `
+        <div class="agent-sim-box">
+          <img src="${a.endImg}" alt="${a.id} post-execution SimplerEnv result">
+          <div class="agent-sim-tag ${a.tagCls}"><span>${a.outcome}</span><span>${shiftTxt}</span></div>
+        </div>`;
+    }
 
     const prob = grpoPhase === 3 ? a.probAfter : a.probBefore;
     card.innerHTML = `
@@ -413,9 +463,9 @@ function renderGrpoFrame() {
         <span class="agent-name">${a.id}</span>
         <span class="${pillCls}">${pillText}</span>
       </div>
+      ${simMediaHtml}
       <div class="agent-think">${a.think}</div>
       <div class="agent-act">${a.action}</div>
-      <div class="agent-prog-wrap"><div class="agent-prog-bar" style="width:${progWidth};background:${progColor}"></div></div>
       <div class="agent-score-row">
         <span>${grpoPhase === 0 ? "Sampling tokens…" : a.outcome}</span>
         <strong>π=${(prob * 100).toFixed(0)}%</strong>

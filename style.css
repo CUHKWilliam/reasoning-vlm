@@ -316,6 +316,25 @@ pre {
 }
 @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
 
+.agent-sim-box {
+  position: relative; width: 100%; aspect-ratio: 5 / 4; border-radius: .38rem;
+  overflow: hidden; background: #07120e; border: 1px solid #355449; margin-bottom: .45rem;
+}
+.agent-sim-box img, .agent-sim-box video {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.agent-sim-tag {
+  position: absolute; bottom: .35rem; left: .35rem; right: .35rem;
+  padding: .18rem .42rem; border-radius: .3rem; font-size: .7rem; font-weight: 700;
+  font-family: ui-monospace, monospace; background: rgba(7, 18, 14, .86);
+  color: #e8fbf1; border: 1px solid rgba(159, 224, 190, .4);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.agent-sim-tag.ok { border-color: var(--accent); color: #9ff7c9; }
+.agent-sim-tag.mid { border-color: var(--amber); color: #ffe699; }
+.agent-sim-tag.fail { border-color: var(--coral); color: #ffb3b3; }
+.agent-sim-tag.think { border-color: var(--sky); color: #bfe6ff; }
+
 footer.wrap { display: flex; gap: 1.25rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-block: 1.35rem; }
 
 @media (max-width: 980px) {

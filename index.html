@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="ReasoningVLM: Multi-step SFT + online GRPO for Qwen2.5-VL direct 10-DoF robotic manipulation in SimplerEnv.">
   <title>ReasoningVLM · SFT + Online GRPO for Direct VLM Robot Control</title>
-  <link rel="stylesheet" href="style.css?v=4">
-  <script type="module" src="studio.js?v=4"></script>
+  <link rel="stylesheet" href="style.css?v=5">
+  <script type="module" src="studio.js?v=5"></script>
 </head>
 <body>
 <header class="bar">
@@ -248,10 +248,11 @@
         <section class="simulation-panel">
           <div class="simulation-toolbar">
             <div>
-              <h3 style="color:#e8fbf1;margin:0">Online Multi-Agent GRPO Cycle (<code>G = 4</code> Parallel Agents)</h3>
-              <small style="color:#b8d7c8">Auto-playing live training cycle · click Next phase or Replay to inspect each step.</small>
+              <h3 style="color:#e8fbf1;margin:0" id="grpo-mode-heading">Online Multi-Agent GRPO Cycle (<code>G = 4</code> · Post-SFT Mechanism Demo)</h3>
+              <small style="color:#b8d7c8" id="grpo-mode-sub">Uses real SimplerEnv clips to illustrate non-zero group advantages · switch to Real Pre-SFT Trace to inspect raw Qwen2.5-VL-7B rollouts from Fuyao Job 53484691.</small>
             </div>
             <div class="controls" role="group" aria-label="GRPO animation controls">
+              <button id="grpo-mode-toggle" type="button">View Real Pre-SFT Trace (Job 53484691)</button>
               <button id="grpo-play" type="button">Pause</button>
               <button id="grpo-step" type="button">Next phase</button>
               <button id="grpo-replay" type="button">Replay</button>

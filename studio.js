@@ -391,9 +391,51 @@ let grpoPhase = 0; // 0: parallel reasoning, 1: rollout & scoring, 2: advantage,
 let grpoIterIdx = 0;
 let grpoRunning = true;
 let grpoTimer = null;
+let grpoUseRealPreSft = false;
+let realPreSftIters = null;
+
+function summarizeRealAgent(a, nextIterAgent) {
+  const t0 = (a.turns && a.turns[0]) || { completion: "", actions: [] };
+  const rawComp = t0.completion || "";
+  const thinkMatch = rawComp.match(/<think>([\s\S]*?)<\/think>/);
+  const thinkSnippet = (thinkMatch ? thinkMatch[1] : rawComp).replace(/\s+/g, " ").trim().slice(0, 125);
+  const rawActLine = (rawComp.split("\n").map((s) => s.trim()).find((s) => s.includes("ACTION:")) || "(no ACTION: line emitted)").slice(0, 72);
+  const totalParsed = (a.turns || []).reduce((n, t) => n + (t.actions ? t.actions.length : 0), 0);
+  let outcome = "✗ No valid 10-DoF ACTION";
+  let tagCls = "fail";
+  if (a.done) {
+    outcome = "✓ Task succeeded (done=True)";
+    tagCls = "ok";
+  } else if (totalParsed > 0) {
+    outcome = `△ ${totalParsed} valid 10D act (${a.physics_frames} steps, no lift)`;
+    tagCls = "mid";
+  } else if (rawActLine.includes("ACTION:")) {
+    outcome = "✗ Malformed ACTION (wrong dim)";
+    tagCls = "fail";
+  }
+  return {
+    id: a.id,
+    think: `<think>${thinkSnippet}…</think>`,
+    action: rawActLine,
+    outcome,
+    tagCls,
+    reward: Number(a.reward || 0),
+    probBefore: Number(a.group_rel_prob || 0.25),
+    probAfter: nextIterAgent ? Number(nextIterAgent.group_rel_prob || a.group_rel_prob || 0.25) : Number(a.group_rel_prob || 0.25),
+    startImg: `assets/grpo_real/${a.start_img}`,
+    execVideo: `assets/grpo_real/${a.exec_video}`,
+    endImg: `assets/grpo_real/${a.end_img}`
+  };
+}
+
+function getActiveGrpoIters() {
+  if (grpoUseRealPreSft && realPreSftIters && realPreSftIters.length) return realPreSftIters;
+  return GRPO_ITERS;
+}
 
 function renderGrpoFrame() {
-  const iterData = GRPO_ITERS[grpoIterIdx];
+  const activeIters = getActiveGrpoIters();
+  const iterData = activeIters[grpoIterIdx % activeIters.length];
   const agents = iterData.agents;
   const meanR = agents.reduce((s, a) => s + a.reward, 0) / agents.length;
 
@@ -496,9 +538,11 @@ function renderGrpoFrame() {
   });
 
   document.getElementById("grpo-mean-note").textContent =
-    grpoPhase >= 2
-      ? `Group mean μ = ${meanR.toFixed(2)} · Policy shifts probability mass toward positive-advantage trajectories (${grpoPhase === 3 ? "weights updated & synced to vLLM" : "computing gradients"}).`
-      : `Sampling G=4 parallel rollouts from the same prompt before computing group baseline μ.`;
+    grpoUseRealPreSft
+      ? `Real Pre-SFT Qwen2.5-VL-7B-Instruct (Fuyao Job 53484691): 0/4 zero-shot trajectories solved the 4-step sparse-reward grasp → μ = 0.00, Aᵢ = 0.00, grad_norm = 0.00. This empirically confirms why Stage-2 SFT warm-start is required before online GRPO!`
+      : grpoPhase >= 2
+        ? `Group mean μ = ${meanR.toFixed(2)} · Policy shifts probability mass toward positive-advantage trajectories (${grpoPhase === 3 ? "weights updated & synced to vLLM" : "computing gradients"}).`
+        : `Sampling G=4 parallel rollouts from the same prompt before computing group baseline μ.`;
 
   // Mask visualization + sync animation
   document.getElementById("grpo-mask-viz").innerHTML = `
@@ -523,9 +567,10 @@ function renderGrpoFrame() {
 }
 
 function advanceGrpoPhase() {
+  const activeIters = getActiveGrpoIters();
   grpoPhase = (grpoPhase + 1) % 4;
   if (grpoPhase === 0) {
-    grpoIterIdx = (grpoIterIdx + 1) % GRPO_ITERS.length;
+    grpoIterIdx = (grpoIterIdx + 1) % activeIters.length;
   }
   renderGrpoFrame();
 }
@@ -570,6 +615,42 @@ function initTabsAndGrpo() {
     renderGrpoFrame();
     startGrpoLoop();
   });
+
+  const modeBtn = document.getElementById("grpo-mode-toggle");
+  if (modeBtn) {
+    fetch("assets/grpo_real/grpo_real_rollouts.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || !Array.isArray(data.iters)) return;
+        realPreSftIters = data.iters.map((it, idx) => {
+          const nextIt = data.iters[(idx + 1) % data.iters.length];
+          return {
+            iter: it.iter,
+            agents: it.agents.map((a, bi) => summarizeRealAgent(a, nextIt ? nextIt.agents[bi] : null))
+          };
+        });
+      })
+      .catch(() => {});
+
+    modeBtn.addEventListener("click", () => {
+      grpoUseRealPreSft = !grpoUseRealPreSft;
+      grpoPhase = 0;
+      grpoIterIdx = 0;
+      const heading = document.getElementById("grpo-mode-heading");
+      const sub = document.getElementById("grpo-mode-sub");
+      if (grpoUseRealPreSft) {
+        modeBtn.textContent = "Switch to Post-SFT Mechanism Demo";
+        if (heading) heading.innerHTML = "Real Zero-Shot Pre-SFT GRPO Rollout (<code>Qwen2.5-VL-7B-Instruct · Fuyao Job 53484691</code>)";
+        if (sub) sub.textContent = "100% raw vLLM + SimplerEnv + DeepSpeed ZeRO-3 outputs without SFT warm-start: shows malformed 6D/11D ACTIONs, partial 10D moves, and sparse-reward Aᵢ = 0 collapse.";
+      } else {
+        modeBtn.textContent = "View Real Pre-SFT Trace (Job 53484691)";
+        if (heading) heading.innerHTML = "Online Multi-Agent GRPO Cycle (<code>G = 4</code> · Post-SFT Mechanism Demo)";
+        if (sub) sub.textContent = "Uses real SimplerEnv clips to illustrate non-zero group advantages · switch to Real Pre-SFT Trace to inspect raw Qwen2.5-VL-7B rollouts from Fuyao Job 53484691.";
+      }
+      renderGrpoFrame();
+      startGrpoLoop();
+    });
+  }
 
   document.getElementById("contract-prompt").textContent = CONTRACT_PROMPT;
   renderGrpoFrame();

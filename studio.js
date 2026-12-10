@@ -1,443 +1,96 @@
-// Interactive Simulation Studio for ReasoningVLM (SFT + Multi-Step Online GRPO)
-
-const TASKS = {
-  move_near: {
-    title: "google_robot_move_near_v0",
-    instruction: "move blue plastic bottle near coke can",
-    objects: [
-      { id: "bottle", label: "blue_plastic_bottle", pos: [0.46, 0.12, 0.08], size: [0.06, 0.06, 0.16], color: "#ff8e7a", movable: true },
-      { id: "coke", label: "coke_can", pos: [0.48, -0.14, 0.06], size: [0.065, 0.065, 0.12], color: "#c79cff", movable: false },
-      { id: "pepsi", label: "pepsi_can", pos: [0.34, -0.02, 0.06], size: [0.065, 0.065, 0.12], color: "#6e8b80", movable: false }
-    ],
-    initGripper: [0.28, 0.02, 0.28],
-    turns: [
-      {
-        label: "Turn 1 · Pre-grasp approach",
-        think:
-          "<think>\n" +
-          "The blue plastic bottle is at [0.460, 0.120, 0.080] with height 0.160m and width 0.060m (< 0.10m max gripper opening).\n" +
-          "The coke can is at [0.480, -0.140, 0.060]. A pepsi can sits between them at [0.340, -0.020, 0.060], so I should approach from above.\n" +
-          "Step 1: Move open gripper directly above the blue plastic bottle at z = 0.210 with longitudinal axis [0, 0, -1] (pointing down) and binormal [0, 1, 0].\n" +
-          "</think>",
-        action: [0.460, 0.120, 0.210, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0],
-        objPos: [0.460, 0.120, 0.080],
-        reward: 0.25,
-        done: false,
-        steps: 14,
-        feedback: "No collision or misalignment observed. Gripper is positioned 0.13m above blue_plastic_bottle. Proceed to descend and grasp."
-      },
-      {
-        label: "Turn 2 · Descend & close gripper",
-        think:
-          "<think>\n" +
-          "From the updated RGB and scene info, the gripper is aligned over the blue plastic bottle at [0.460, 0.120, 0.210].\n" +
-          "Now descend to the bottle center height z = 0.095 and close the fingers (gripper = 1) while keeping longitudinal [0, 0, -1] and binormal [0, 1, 0].\n" +
-          "</think>",
-        action: [0.460, 0.120, 0.095, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1],
-        objPos: [0.460, 0.120, 0.080],
-        reward: 0.58,
-        done: false,
-        steps: 18,
-        feedback: "Grasp secured on blue_plastic_bottle. No neighboring cans disturbed. Next: lift clear of pepsi_can and transport toward coke_can."
-      },
-      {
-        label: "Turn 3 · Lift & transport near coke can",
-        think:
-          "<think>\n" +
-          "The bottle is rigidly attached to the closed gripper. To avoid colliding with the pepsi can at [0.340, -0.020, 0.060] and coke can at [0.480, -0.140, 0.060],\n" +
-          "I will keep the gripper closed (1) and translate to [0.480, -0.055, 0.165] (0.085m left of coke_can, clear of the tabletop).\n" +
-          "</think>",
-        action: [0.480, -0.055, 0.165, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1],
-        objPos: [0.480, -0.055, 0.145],
-        reward: 0.84,
-        done: false,
-        steps: 22,
-        feedback: "Bottle transported safely near coke_can at y = -0.055 without knocking over obstacles. Lower and release."
-      },
-      {
-        label: "Turn 4 · Lower & release",
-        think:
-          "<think>\n" +
-          "The bottle is directly beside the coke can. Lower to z = 0.095 and open the gripper (0) so the bottle rests stably within 0.09m of the coke can.\n" +
-          "</think>",
-        action: [0.480, -0.055, 0.095, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0],
-        objPos: [0.480, -0.055, 0.080],
-        reward: 1.0,
-        done: true,
-        steps: 12,
-        feedback: "the task succeed! (SimplerEnv done=True, episode reward = 1.00)"
-      }
-    ]
-  },
-
-  pick_coke: {
-    title: "google_robot_pick_coke_can",
-    instruction: "pick coke can",
-    objects: [
-      { id: "coke", label: "coke_can (horizontal)", pos: [0.44, 0.04, 0.035], size: [0.12, 0.065, 0.065], color: "#ff8e7a", movable: true }
-    ],
-    initGripper: [0.26, -0.08, 0.25],
-    turns: [
-      {
-        label: "Turn 1 · Align binormal ⊥ can axis",
-        think:
-          "<think>\n" +
-          "The coke can lies horizontally at [0.440, 0.040, 0.035] with longitudinal axis [1, 0, 0] (length 0.120m > 0.10m max opening, diameter 0.065m < 0.10m).\n" +
-          "To grasp across the narrow diameter, the gripper binormal axis must be perpendicular to the can's longitudinal axis → binormal = [0, 1, 0], longitudinal = [0, 0, -1].\n" +
-          "Move open gripper to pre-grasp pose [0.440, 0.040, 0.150].\n" +
-          "</think>",
-        action: [0.440, 0.040, 0.150, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0],
-        objPos: [0.440, 0.040, 0.035],
-        reward: 0.30,
-        done: false,
-        steps: 16,
-        feedback: "Gripper aligned directly above the coke can center with binormal perpendicular to the cylinder axis."
-      },
-      {
-        label: "Turn 2 · Descend to can center",
-        think:
-          "<think>\n" +
-          "Keep gripper open (0) while descending vertically to z = 0.042 so the fingers straddle the can without pushing it sideways.\n" +
-          "</think>",
-        action: [0.440, 0.040, 0.042, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0],
-        objPos: [0.440, 0.040, 0.035],
-        reward: 0.52,
-        done: false,
-        steps: 11,
-        feedback: "Fingers straddle the coke can cleanly. Execute standalone gripper-close step."
-      },
-      {
-        label: "Turn 3 · Close gripper (standalone step)",
-        think:
-          "<think>\n" +
-          "Gripper opening/closing should be a standalone step. Hold position [0.440, 0.040, 0.042] and set gripper = 1.\n" +
-          "</think>",
-        action: [0.440, 0.040, 0.042, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1],
-        objPos: [0.440, 0.040, 0.035],
-        reward: 0.74,
-        done: false,
-        steps: 8,
-        feedback: "Coke can grasped firmly (is_grasped=True). Lift vertically along +z."
-      },
-      {
-        label: "Turn 4 · Lift can above table",
-        think:
-          "<think>\n" +
-          "Lift the grasped coke can vertically by +0.18m to z = 0.220 while keeping gripper closed (1).\n" +
-          "</think>",
-        action: [0.440, 0.040, 0.220, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1],
-        objPos: [0.440, 0.040, 0.210],
-        reward: 1.0,
-        done: true,
-        steps: 14,
-        feedback: "the task succeed! (lifted_object_significantly=True, reward = 1.00)"
-      }
-    ]
-  },
-
-  open_drawer: {
-    title: "google_robot_open_drawer",
-    instruction: "open middle drawer",
-    objects: [
-      { id: "handle", label: "middle_drawer_handle", pos: [0.56, 0.0, 0.22], size: [0.03, 0.14, 0.025], color: "#ff8e7a", movable: true },
-      { id: "cabinet", label: "drawer_cabinet", pos: [0.64, 0.0, 0.22], size: [0.16, 0.34, 0.36], color: "#6e8b80", movable: false }
-    ],
-    initGripper: [0.30, 0.05, 0.28],
-    turns: [
-      {
-        label: "Turn 1 · Approach handle horizontally",
-        think:
-          "<think>\n" +
-          "The middle drawer handle is at [0.560, 0.000, 0.220] with its long bar along y. Unlike table-top objects, I should approach horizontally along +x.\n" +
-          "Set longitudinal = [1, 0, 0] (pointing forward toward handle) and binormal = [0, 0, 1] (opening vertically to clamp the horizontal bar). Pre-grasp at x = 0.490.\n" +
-          "</think>",
-        action: [0.490, 0.000, 0.220, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0],
-        objPos: [0.560, 0.000, 0.220],
-        reward: 0.28,
-        done: false,
-        steps: 17,
-        feedback: "Gripper is aligned 0.07m in front of middle_drawer_handle. Advance to x = 0.555 and close."
-      },
-      {
-        label: "Turn 2 · Engage & grasp handle",
-        think:
-          "<think>\n" +
-          "Move forward to [0.555, 0.000, 0.220] and close the gripper (1) around the horizontal drawer handle bar.\n" +
-          "</think>",
-        action: [0.555, 0.000, 0.220, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1],
-        objPos: [0.560, 0.000, 0.220],
-        reward: 0.62,
-        done: false,
-        steps: 10,
-        feedback: "Handle grasped cleanly without cabinet collision. Pull straight back along -x."
-      },
-      {
-        label: "Turn 3 · Pull drawer open along -x",
-        think:
-          "<think>\n" +
-          "Keep gripper closed (1) and pull horizontally along -x from x = 0.555 to x = 0.380 while holding y = 0.000, z = 0.220.\n" +
-          "</think>",
-        action: [0.380, 0.000, 0.220, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1],
-        objPos: [0.385, 0.000, 0.220],
-        reward: 1.0,
-        done: true,
-        steps: 19,
-        feedback: "the task succeed! (drawer joint qpos >= threshold, reward = 1.00)"
-      }
-    ]
-  }
-};
-
-const GRPO_SNAPSHOTS = {
-  early: {
-    summary: "mean(r) = 0.09 · std = 0.87 · 2/8 succeeded · 1 length penalty",
-    rollouts: [
-      { id: "G1", reward: 1.00, note: "4-turn success (move near)" },
-      { id: "G2", reward: 0.42, note: "grasped but dropped short" },
-      { id: "G3", reward: 0.15, note: "misaligned binormal axis" },
-      { id: "G4", reward: 1.00, note: "3-turn direct success" },
-      { id: "G5", reward: -0.05, note: "knocked pepsi_can" },
-      { id: "G6", reward: 0.20, note: "reached pre-grasp only" },
-      { id: "G7", reward: -2.00, note: "length > 9800 tokens (-2 penalty)" },
-      { id: "G8", reward: 0.00, note: "missing ACTION: line" }
-    ]
-  },
-  mid: {
-    summary: "mean(r) = 0.69 · std = 0.35 · 5/8 succeeded · 0 length penalties",
-    rollouts: [
-      { id: "G1", reward: 1.00, note: "4-turn success" },
-      { id: "G2", reward: 1.00, note: "recovered after Turn 2 reflection" },
-      { id: "G3", reward: 0.45, note: "close to goal, didn't release" },
-      { id: "G4", reward: 1.00, note: "3-turn success" },
-      { id: "G5", reward: 0.12, note: "minor grasp slip" },
-      { id: "G6", reward: 1.00, note: "4-turn success" },
-      { id: "G7", reward: 0.95, note: "placed at edge of threshold" },
-      { id: "G8", reward: 0.02, note: "collision on lateral swing" }
-    ]
-  },
-  late: {
-    summary: "mean(r) = 0.92 · std = 0.19 · 7/8 succeeded · crisp 10-DoF actions",
-    rollouts: [
-      { id: "G1", reward: 1.00, note: "3-turn clean success" },
-      { id: "G2", reward: 1.00, note: "4-turn clean success" },
-      { id: "G3", reward: 1.00, note: "4-turn clean success" },
-      { id: "G4", reward: 1.00, note: "3-turn clean success" },
-      { id: "G5", reward: 1.00, note: "4-turn clean success" },
-      { id: "G6", reward: 0.38, note: "slight z-offset miss" },
-      { id: "G7", reward: 1.00, note: "3-turn clean success" },
-      { id: "G8", reward: 1.00, note: "4-turn clean success" }
-    ]
-  }
-};
+// Interactive Simulation Studio for ReasoningVLM
+// Tab 1: Real SimplerEnv multi-turn rollouts (Input RGB + Prompt -> <think> + ACTION -> Execution MP4)
+// Tab 2: Animated Multi-Agent GRPO cycle (Parallel reasoning -> Scoring -> Advantage -> Policy Update & Sync)
 
 const CONTRACT_PROMPT = `Scene information:
-object:blue_plastic_bottle. 3D positions (x,y,z):[0.460,0.120,0.080].
-  dimensions (length, width, height): [0.060,0.060,0.160].
+object:coke_can. 3D positions (x,y,z):[0.440,0.040,0.060].
+  dimensions (length, width, height): [0.065,0.065,0.120].
   Longitudinal axis: [0.000,0.000,-1.000]. Normal: [1.000,0.000,0.000]. Binormal: [0.000,1.000,0.000].
-object:coke_can. 3D positions (x,y,z):[0.480,-0.140,0.060]. ...
 Robot gripper. 3D coordinate (x,y,z): [0.280,0.020,0.280].
   Longitudinal axis: [0.000,0.000,-1.000]. Binormal: [0.000,1.000,0.000].
 
 moving forward: +x direction | moving up: +z direction | moving left: +y coordinate
-The task: move blue plastic bottle near coke can.
+The task: pick coke can.
 Output a standalone line starting strictly with \`ACTION:\` in shape of 10:
   ACTION: np.array([x, y, z, long_x, long_y, long_z, binorm_x, binorm_y, binorm_z, open_or_close])
 <think>Your thinking process here</think><answer>Your answer here</answer>`;
 
-// State
-let currentTaskKey = "move_near";
-let currentTurnIdx = 0;
-let playTimer = null;
-let yaw = -0.68;
-let pitch = 0.48;
-let dragging = false;
-let lastMouse = null;
+// ==================== TAB 1: REAL SIMPLERENV WORKBENCH ====================
+let manifest = null;
+let activeTaskIdx = 0;
+let activeTurnIdx = 0;
+let turnTimers = [];
+let episodePlaying = false;
+
+function clearTurnTimers() {
+  for (const t of turnTimers) clearTimeout(t);
+  turnTimers = [];
+}
+
+function setWorkbenchPhase(phase) {
+  const order = ["input", "plan", "exec", "done"];
+  const idx = order.indexOf(phase);
+  document.querySelectorAll("#sim-phases .phase-pill").forEach((el) => {
+    const pIdx = order.indexOf(el.dataset.phase);
+    el.classList.toggle("active", pIdx === idx);
+    el.classList.toggle("done", pIdx < idx);
+  });
+  const boxes = document.querySelectorAll(".media-box");
+  if (boxes.length >= 2) {
+    boxes[0].classList.toggle("highlight", phase === "input");
+    boxes[1].classList.toggle("highlight", phase === "exec" || phase === "done");
+  }
+}
 
 function fmtArr(arr) {
   return "[" + arr.map((v) => Number(v).toFixed(3)).join(", ") + "]";
 }
 
-function project3D(p, w, h) {
-  const cx = p[0] - 0.45;
-  const cy = p[1] - 0.0;
-  const cz = p[2] - 0.12;
-  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
-  const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+function renderTurnUI(autoPlaySequence = true) {
+  if (!manifest || !manifest.tasks.length) return;
+  clearTurnTimers();
 
-  const rx = cx * cosY - cy * sinY;
-  const ry = cx * sinY + cy * cosY;
-  const rz = cz;
+  const task = manifest.tasks[activeTaskIdx];
+  const turn = task.turns[activeTurnIdx];
+  const basePath = `assets/simpler/${task.id}`;
 
-  const y2 = ry * cosP - rz * sinP;
-  const z2 = ry * sinP + rz * cosP;
-
-  const scale = 980 / (1.35 + y2 * 0.9);
-  return { x: w * 0.5 + rx * scale, y: h * 0.56 - z2 * scale, depth: y2 };
-}
-
-function drawLine3D(ctx, a, b, w, h, color, width = 2, dash = []) {
-  const pa = project3D(a, w, h);
-  const pb = project3D(b, w, h);
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.setLineDash(dash);
-  ctx.beginPath();
-  ctx.moveTo(pa.x, pa.y);
-  ctx.lineTo(pb.x, pb.y);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawBox3D(ctx, center, size, w, h, fill, stroke, label) {
-  const [dx, dy, dz] = size.map((s) => s / 2);
-  const [x, y, z] = center;
-  const pts = [
-    [x - dx, y - dy, z - dz], [x + dx, y - dy, z - dz],
-    [x + dx, y + dy, z - dz], [x - dx, y + dy, z - dz],
-    [x - dx, y - dy, z + dz], [x + dx, y - dy, z + dz],
-    [x + dx, y + dy, z + dz], [x - dx, y + dy, z + dz]
-  ].map((p) => project3D(p, w, h));
-
-  const faces = [
-    [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]
-  ];
-  ctx.save();
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1.5;
-  for (const f of faces) {
-    ctx.beginPath();
-    ctx.moveTo(pts[f[0]].x, pts[f[0]].y);
-    for (let i = 1; i < f.length; i++) ctx.lineTo(pts[f[i]].x, pts[f[i]].y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  const top = project3D([x, y, z + dz + 0.03], w, h);
-  ctx.fillStyle = "#e8fbf1";
-  ctx.font = "600 12px ui-monospace, monospace";
-  ctx.textAlign = "center";
-  ctx.fillText(label, top.x, top.y);
-  ctx.restore();
-}
-
-function drawWorkspace() {
-  const canvas = document.getElementById("workspace-canvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width, h = canvas.height;
-  const task = TASKS[currentTaskKey];
-  const turn = task.turns[currentTurnIdx];
-
-  ctx.clearRect(0, 0, w, h);
-
-  // Tabletop grid (z = 0)
-  for (let gx = 0.2; gx <= 0.72; gx += 0.065) {
-    drawLine3D(ctx, [gx, -0.26, 0], [gx, 0.26, 0], w, h, "rgba(159, 224, 190, 0.14)", 1);
-  }
-  for (let gy = -0.26; gy <= 0.27; gy += 0.065) {
-    drawLine3D(ctx, [0.2, gy, 0], [0.72, gy, 0], w, h, "rgba(159, 224, 190, 0.14)", 1);
-  }
-
-  // Coordinate frame triad at origin corner
-  drawLine3D(ctx, [0.22, -0.22, 0.005], [0.30, -0.22, 0.005], w, h, "#ff8e7a", 2);
-  drawLine3D(ctx, [0.22, -0.22, 0.005], [0.22, -0.14, 0.005], w, h, "#39d898", 2);
-  drawLine3D(ctx, [0.22, -0.22, 0.005], [0.22, -0.22, 0.085], w, h, "#8bceff", 2);
-
-  // Draw objects (update movable object position for current turn)
-  for (const obj of task.objects) {
-    const pos = obj.movable ? turn.objPos : obj.pos;
-    drawBox3D(ctx, pos, obj.size, w, h, obj.color + "33", obj.color, obj.label);
-  }
-
-  // Draw tracked path up to current turn
-  const waypoints = [task.initGripper, ...task.turns.slice(0, currentTurnIdx + 1).map((t) => t.action.slice(0, 3))];
-  for (let i = 0; i < waypoints.length - 1; i++) {
-    drawLine3D(ctx, waypoints[i], waypoints[i + 1], w, h, "#39d898", 3);
-  }
-
-  // Current gripper start of this turn
-  const currPos = currentTurnIdx === 0 ? task.initGripper : task.turns[currentTurnIdx - 1].action.slice(0, 3);
-  const targetPos = turn.action.slice(0, 3);
-  const longAxis = turn.action.slice(3, 6);
-  const binormAxis = turn.action.slice(6, 9);
-
-  // Dashed vector from current gripper to target
-  drawLine3D(ctx, currPos, targetPos, w, h, "#ffcf72", 2, [6, 4]);
-
-  // Draw gripper marker (start)
-  const pCurr = project3D(currPos, w, h);
-  ctx.fillStyle = "#8bceff";
-  ctx.beginPath();
-  ctx.arc(pCurr.x, pCurr.y, 7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Draw 10-DoF target pose + approach/binormal axes
-  const pTgt = project3D(targetPos, w, h);
-  ctx.fillStyle = "#ffcf72";
-  ctx.beginPath();
-  ctx.arc(pTgt.x, pTgt.y, 8, 0, Math.PI * 2);
-  ctx.fill();
-
-  const scaleAxis = 0.065;
-  drawLine3D(
-    ctx,
-    targetPos,
-    [targetPos[0] + longAxis[0] * scaleAxis, targetPos[1] + longAxis[1] * scaleAxis, targetPos[2] + longAxis[2] * scaleAxis],
-    w, h, "#ffcf72", 2.5
-  );
-  drawLine3D(
-    ctx,
-    [targetPos[0] - binormAxis[0] * 0.04, targetPos[1] - binormAxis[1] * 0.04, targetPos[2] - binormAxis[2] * 0.04],
-    [targetPos[0] + binormAxis[0] * 0.04, targetPos[1] + binormAxis[1] * 0.04, targetPos[2] + binormAxis[2] * 0.04],
-    w, h, "#39d898", 2.5
-  );
-
-  // HUD overlay
-  ctx.fillStyle = "rgba(12, 33, 26, 0.85)";
-  ctx.fillRect(14, 14, 340, 52);
-  ctx.strokeStyle = "#3b5f51";
-  ctx.strokeRect(14, 14, 340, 52);
-  ctx.fillStyle = "#9fe0be";
-  ctx.font = "700 12px ui-monospace, monospace";
-  ctx.fillText(`ENV: ${task.title}`, 26, 35);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "500 12px ui-monospace, monospace";
-  ctx.fillText(`CMD: "${task.instruction}"`, 26, 54);
-}
-
-function renderWorkbench() {
-  const task = TASKS[currentTaskKey];
-  const turn = task.turns[currentTurnIdx];
+  // Turn selector pills
   const turnsNav = document.getElementById("sim-turns");
-
   turnsNav.innerHTML = "";
-  task.turns.forEach((t, idx) => {
+  task.turns.forEach((t, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = t.label;
-    btn.setAttribute("aria-pressed", String(idx === currentTurnIdx));
+    btn.setAttribute("aria-pressed", String(i === activeTurnIdx));
     btn.addEventListener("click", () => {
-      stopAutoplay();
-      currentTurnIdx = idx;
-      renderWorkbench();
+      episodePlaying = false;
+      updatePlayEpisodeBtn();
+      activeTurnIdx = i;
+      renderTurnUI(true);
     });
     turnsNav.appendChild(btn);
   });
 
-  document.getElementById("sim-status").textContent =
-    `${task.title} · Turn ${currentTurnIdx + 1}/${task.turns.length} · ` +
-    `${turn.done ? "SUCCESS (reward = 1.00)" : `dense_reward = ${turn.reward.toFixed(2)}`} · ${turn.steps} physics substeps`;
+  // Load real pre-turn RGB input & execution MP4
+  const inputImg = document.getElementById("sim-input-img");
+  const video = document.getElementById("sim-exec-video");
+  inputImg.src = `${basePath}/${turn.input_image}`;
+  video.pause();
+  video.poster = `${basePath}/${turn.input_image}`;
+  video.src = `${basePath}/${turn.exec_video}`;
+  video.load();
 
-  document.getElementById("sim-turn-badge").textContent = turn.label;
-  document.getElementById("sim-think").textContent = turn.think;
-  document.getElementById("sim-feedback").textContent = turn.feedback;
-
-  const actStr = `ACTION: np.array([${turn.action.map((v, i) => (i === 9 ? v : v.toFixed(3))).join(", ")}])`;
-  document.getElementById("sim-action").textContent = actStr;
+  document.getElementById("sim-turn-badge").textContent = `${turn.label} · ${task.env_name}`;
+  document.getElementById("sim-prompt").textContent = turn.input_prompt;
 
   const gripState = turn.action[9] === 1 ? "1 (CLOSE)" : "0 (OPEN)";
+  document.getElementById("sim-telemetry").innerHTML = `
+    <div class="telemetry-pill"><span>Turn</span><strong>${activeTurnIdx + 1} / ${task.turns.length}</strong></div>
+    <div class="telemetry-pill"><span>Gripper</span><strong>${gripState}</strong></div>
+    <div class="telemetry-pill"><span>Substeps</span><strong>${turn.substeps} steps</strong></div>
+    <div class="telemetry-pill"><span>Reward</span><strong>${Number(turn.reward).toFixed(2)}${turn.done ? " ✓" : ""}</strong></div>
+  `;
+
   document.getElementById("sim-breakdown").innerHTML = `
     <div class="action-kv"><span>Target XYZ (m)</span><code>${fmtArr(turn.action.slice(0, 3))}</code></div>
     <div class="action-kv"><span>Longitudinal Axis</span><code>${fmtArr(turn.action.slice(3, 6))}</code></div>
@@ -445,78 +98,364 @@ function renderWorkbench() {
     <div class="action-kv"><span>Gripper Command</span><code>${gripState}</code></div>
   `;
 
-  const prevPos = currentTurnIdx === 0 ? task.initGripper : task.turns[currentTurnIdx - 1].action.slice(0, 3);
-  const delta = turn.action.slice(0, 3).map((v, i) => Math.max(-0.03, Math.min(0.03, v - prevPos[i])));
-  const mappedGrip = turn.action[9] === 0 ? -1.0 : 1.0;
-  document.getElementById("sim-controller").textContent =
-    `calculate_delta_action(env, target):\n` +
-    `  step_1 delta_action = [${delta.map((v) => v.toFixed(3)).join(", ")}, 0.000, 0.000, 0.000, ${mappedGrip.toFixed(1)}]\n` +
-    `  substeps_executed   = ${turn.steps} / 50 (tolerance < 0.005)\n` +
-    `  env_done            = ${turn.done}\n` +
-    `  step_reward         = ${turn.reward.toFixed(3)}`;
+  const ctrlText =
+    `first_delta_action = [${turn.first_delta_action.map((v) => Number(v).toFixed(3)).join(", ")}]\n` +
+    `physics_substeps   = ${turn.substeps} | achieved=${turn.achieved} | done=${turn.done}\n` +
+    `feedback           = ${turn.feedback}`;
 
-  document.getElementById("sim-telemetry").innerHTML = `
-    <div class="telemetry-pill"><span>Turn</span><strong>${currentTurnIdx + 1} / ${task.turns.length}</strong></div>
-    <div class="telemetry-pill"><span>Gripper</span><strong>${gripState}</strong></div>
-    <div class="telemetry-pill"><span>Substeps</span><strong>${turn.steps} / 50</strong></div>
-    <div class="telemetry-pill"><span>Reward</span><strong>${turn.reward.toFixed(2)}</strong></div>
-  `;
-
-  drawWorkspace();
-}
-
-function stopAutoplay() {
-  if (playTimer !== null) {
-    clearInterval(playTimer);
-    playTimer = null;
-    const playBtn = document.getElementById("sim-play");
-    if (playBtn) playBtn.textContent = "Run episode";
+  if (!autoPlaySequence) {
+    setWorkbenchPhase("done");
+    document.getElementById("sim-think").textContent = turn.think;
+    document.getElementById("sim-action").textContent = turn.action_line;
+    document.getElementById("sim-controller").textContent = ctrlText;
+    document.getElementById("sim-status").textContent =
+      `${task.title} · Turn ${activeTurnIdx + 1}/${task.turns.length} · ${turn.done ? "SUCCESS (reward=1.00)" : `reward=${Number(turn.reward).toFixed(2)}`}`;
+    return;
   }
+
+  // Animated 3-phase flow: 1. Input -> 2. Planning (<think> + ACTION) -> 3. Robot moves in SimplerEnv video!
+  setWorkbenchPhase("input");
+  document.getElementById("sim-think").textContent = "Reading RGB observation + 3D geometric prompt…";
+  document.getElementById("sim-action").textContent = "Waiting for <think> reasoning…";
+  document.getElementById("sim-controller").textContent = "Controller idle — awaiting planned 10-DoF target…";
+  document.getElementById("sim-status").textContent =
+    `[Phase 1/3 · Input] Feeding SimplerEnv RGB + 3D scene state for Turn ${activeTurnIdx + 1}…`;
+
+  turnTimers.push(setTimeout(() => {
+    setWorkbenchPhase("plan");
+    document.getElementById("sim-think").textContent = turn.think;
+    document.getElementById("sim-action").textContent = turn.action_line;
+    document.getElementById("sim-status").textContent =
+      `[Phase 2/3 · Planning] VLM emitted <think> + 10-DoF ACTION target. Dispatching to 7-DoF controller…`;
+  }, 650));
+
+  turnTimers.push(setTimeout(() => {
+    setWorkbenchPhase("exec");
+    document.getElementById("sim-controller").textContent = ctrlText;
+    document.getElementById("sim-status").textContent =
+      `[Phase 3/3 · SimplerEnv Execution] Robot tracking planned 10-DoF pose (${turn.substeps} physics steps)…`;
+    video.currentTime = 0;
+    const playPromise = video.play();
+    if (playPromise && playPromise.catch) playPromise.catch(() => {});
+  }, 1550));
+
+  video.onended = () => {
+    setWorkbenchPhase("done");
+    document.getElementById("sim-status").textContent =
+      `[Done] Turn ${activeTurnIdx + 1}/${task.turns.length} complete · ${turn.done ? "TASK SUCCEEDED (reward = 1.00)" : `reward = ${Number(turn.reward).toFixed(2)}`}`;
+    if (episodePlaying) {
+      if (activeTurnIdx + 1 < task.turns.length) {
+        turnTimers.push(setTimeout(() => {
+          activeTurnIdx += 1;
+          renderTurnUI(true);
+        }, 700));
+      } else {
+        episodePlaying = false;
+        updatePlayEpisodeBtn();
+      }
+    }
+  };
 }
 
-function renderGRPO() {
-  const key = document.getElementById("grpo-step-select").value;
-  const snap = GRPO_SNAPSHOTS[key];
-  const mean = snap.rollouts.reduce((a, r) => a + r.reward, 0) / snap.rollouts.length;
-  document.getElementById("grpo-summary").textContent = snap.summary;
+function updatePlayEpisodeBtn() {
+  const btn = document.getElementById("sim-play-episode");
+  if (btn) btn.textContent = episodePlaying ? "Stop episode" : "Run full episode";
+}
 
-  const barsEl = document.getElementById("grpo-bars");
-  barsEl.innerHTML = "";
-  for (const r of snap.rollouts) {
-    const adv = r.reward - mean;
-    const pct = Math.max(4, Math.min(100, ((r.reward + 2.0) / 3.0) * 100));
-    const cls = r.reward >= 0.85 ? "grpo-pos" : r.reward >= 0 ? "grpo-mid" : "grpo-neg";
-    const row = document.createElement("div");
-    row.className = "grpo-row";
-    row.innerHTML = `
-      <strong>${r.id}</strong>
-      <div>
-        <div class="grpo-track"><div class="grpo-fill ${cls}" style="width:${pct}%"></div></div>
-        <small style="color:#a4c5b5">${r.note}</small>
+async function initWorkbench() {
+  try {
+    const resp = await fetch("assets/simpler/simpler_rollouts.json");
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    manifest = await resp.json();
+  } catch (err) {
+    document.getElementById("sim-status").textContent = `Failed to load SimplerEnv rollouts: ${err.message}`;
+    return;
+  }
+
+  const select = document.getElementById("sim-task");
+  select.innerHTML = "";
+  manifest.tasks.forEach((t, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${t.title}${t.succeeded ? " ✓" : ""}`;
+    select.appendChild(opt);
+  });
+
+  select.addEventListener("change", (e) => {
+    episodePlaying = false;
+    updatePlayEpisodeBtn();
+    activeTaskIdx = Number(e.target.value);
+    activeTurnIdx = 0;
+    renderTurnUI(true);
+  });
+
+  document.getElementById("sim-play-episode").addEventListener("click", () => {
+    if (episodePlaying) {
+      episodePlaying = false;
+      clearTurnTimers();
+      document.getElementById("sim-exec-video").pause();
+      updatePlayEpisodeBtn();
+      return;
+    }
+    episodePlaying = true;
+    updatePlayEpisodeBtn();
+    activeTurnIdx = 0;
+    renderTurnUI(true);
+  });
+
+  document.getElementById("sim-play-turn").addEventListener("click", () => {
+    episodePlaying = false;
+    updatePlayEpisodeBtn();
+    renderTurnUI(true);
+  });
+
+  document.getElementById("sim-next").addEventListener("click", () => {
+    episodePlaying = false;
+    updatePlayEpisodeBtn();
+    const task = manifest.tasks[activeTaskIdx];
+    activeTurnIdx = (activeTurnIdx + 1) % task.turns.length;
+    renderTurnUI(true);
+  });
+
+  document.getElementById("sim-reset").addEventListener("click", () => {
+    episodePlaying = false;
+    updatePlayEpisodeBtn();
+    activeTurnIdx = 0;
+    renderTurnUI(false);
+  });
+
+  renderTurnUI(false);
+}
+
+// ==================== TAB 2: ANIMATED MULTI-AGENT GRPO DEMO ====================
+const GRPO_ITERS = [
+  {
+    iter: 1,
+    agents: [
+      {
+        id: "Agent 1",
+        think: "<think>Can is at [0.44, 0.04, 0.06]. Approach from z=0.18, descend to 0.075, close(1), lift to 0.30.</think>",
+        action: "ACTION: [0.440, 0.040, 0.075, 0,0,-1, 0,1,0, 1]",
+        outcome: "Grasp & lift succeeded",
+        reward: 1.00,
+        probBefore: 0.24,
+        probAfter: 0.41
+      },
+      {
+        id: "Agent 2",
+        think: "<think>Align over can at [0.44, 0.05, 0.16], descend slightly off-center, close fingers...</think>",
+        action: "ACTION: [0.440, 0.055, 0.085, 0,0,-1, 0,1,0, 1]",
+        outcome: "Partial grasp, slipped on lift",
+        reward: 0.45,
+        probBefore: 0.26,
+        probAfter: 0.31
+      },
+      {
+        id: "Agent 3",
+        think: "<think>Approach sideways along +y with binormal [1,0,0] directly at z=0.05...</think>",
+        action: "ACTION: [0.440, 0.040, 0.050, 0,0,-1, 1,0,0, 0]",
+        outcome: "Knocked can over (collision)",
+        reward: 0.05,
+        probBefore: 0.27,
+        probAfter: 0.21
+      },
+      {
+        id: "Agent 4",
+        think: "<think>Let me reconsider all 24 possible rotation matrices step by step... [9920 tokens]</think>",
+        action: "ACTION: (truncated > 9800 tokens)",
+        outcome: "Length penalty (-2.0)",
+        reward: -2.00,
+        probBefore: 0.23,
+        probAfter: 0.07
+      }
+    ]
+  },
+  {
+    iter: 2,
+    agents: [
+      {
+        id: "Agent 1",
+        think: "<think>Top-down pre-grasp [0.44, 0.04, 0.18], descend cleanly, standalone close(1), lift z=0.30.</think>",
+        action: "ACTION: [0.440, 0.040, 0.300, 0,0,-1, 0,1,0, 1]",
+        outcome: "Clean 4-turn success",
+        reward: 1.00,
+        probBefore: 0.41,
+        probAfter: 0.50
+      },
+      {
+        id: "Agent 2",
+        think: "<think>Turn 2 feedback showed +1cm y-offset; correct to y=0.040, close(1), lift to 0.29.</think>",
+        action: "ACTION: [0.440, 0.040, 0.290, 0,0,-1, 0,1,0, 1]",
+        outcome: "Self-corrected & succeeded",
+        reward: 1.00,
+        probBefore: 0.31,
+        probAfter: 0.37
+      },
+      {
+        id: "Agent 3",
+        think: "<think>Pre-grasp z=0.17, descend to 0.078, close(1), lift to 0.19 (slightly short).</think>",
+        action: "ACTION: [0.440, 0.040, 0.190, 0,0,-1, 0,1,0, 1]",
+        outcome: "Lifted but below threshold",
+        reward: 0.62,
+        probBefore: 0.21,
+        probAfter: 0.11
+      },
+      {
+        id: "Agent 4",
+        think: "<think>Descend to z=0.06 with gripper already closing early...</think>",
+        action: "ACTION: [0.430, 0.045, 0.060, 0,0,-1, 0,1,0, 1]",
+        outcome: "Early close missed can",
+        reward: 0.10,
+        probBefore: 0.07,
+        probAfter: 0.02
+      }
+    ]
+  }
+];
+
+let grpoPhase = 0; // 0: parallel reasoning, 1: rollout & scoring, 2: advantage, 3: update & weight sync
+let grpoIterIdx = 0;
+let grpoRunning = true;
+let grpoTimer = null;
+
+function renderGrpoFrame() {
+  const iterData = GRPO_ITERS[grpoIterIdx];
+  const agents = iterData.agents;
+  const meanR = agents.reduce((s, a) => s + a.reward, 0) / agents.length;
+
+  document.getElementById("grpo-iter-num").textContent = String(iterData.iter);
+
+  // Highlight active phase pill
+  document.querySelectorAll("#grpo-phases .phase-pill").forEach((el) => {
+    const p = Number(el.dataset.gphase);
+    el.classList.toggle("active", p === grpoPhase);
+    el.classList.toggle("done", p < grpoPhase);
+  });
+
+  const statusTexts = [
+    `[Iter ${iterData.iter} · Phase 1/4] 4 parallel vLLM workers generate <think> + 10-DoF ACTION simultaneously from the same SimplerEnv scene…`,
+    `[Iter ${iterData.iter} · Phase 2/4] Each agent executes its planned ACTION in SimplerEnv physics and receives environment reward rᵢ…`,
+    `[Iter ${iterData.iter} · Phase 3/4] Group baseline μ = ${meanR.toFixed(2)} computed → Positive Aᵢ reinforced, negative Aᵢ suppressed…`,
+    `[Iter ${iterData.iter} · Phase 4/4] DeepSpeed ZeRO-3 applies masked GRPO gradient on assistant tokens & syncs updated weights Δθ to vLLM workers!`
+  ];
+  document.getElementById("grpo-anim-status").textContent = statusTexts[grpoPhase];
+
+  // Render 4 parallel agent cards
+  const grid = document.getElementById("grpo-agents-grid");
+  grid.innerHTML = "";
+  agents.forEach((a) => {
+    const adv = a.reward - meanR;
+    const isPos = adv >= 0;
+    const card = document.createElement("div");
+    let cls = "agent-card";
+    if (grpoPhase === 0) cls += " state-thinking";
+    else if (grpoPhase >= 2) cls += isPos ? " state-positive" : " state-negative";
+    card.className = cls;
+
+    const pillText =
+      grpoPhase === 0 ? "Reasoning…" :
+      grpoPhase === 1 ? `r = ${a.reward.toFixed(2)}` :
+      `A = ${adv >= 0 ? "+" : ""}${adv.toFixed(2)}`;
+    const pillCls =
+      grpoPhase >= 2 ? (isPos ? "agent-pill pos" : "agent-pill neg") : "agent-pill";
+
+    const progWidth =
+      grpoPhase === 0 ? "40%" :
+      grpoPhase === 1 ? "100%" :
+      "100%";
+    const progColor =
+      grpoPhase === 0 ? "var(--sky)" :
+      a.reward >= 0.85 ? "var(--accent)" :
+      a.reward >= 0.2 ? "var(--amber)" : "var(--coral)";
+
+    const prob = grpoPhase === 3 ? a.probAfter : a.probBefore;
+    card.innerHTML = `
+      <div class="agent-head">
+        <span class="agent-name">${a.id}</span>
+        <span class="${pillCls}">${pillText}</span>
       </div>
-      <div class="grpo-meta">r=${r.reward.toFixed(2)} · A=${adv >= 0 ? "+" : ""}${adv.toFixed(2)}</div>
+      <div class="agent-think">${a.think}</div>
+      <div class="agent-act">${a.action}</div>
+      <div class="agent-prog-wrap"><div class="agent-prog-bar" style="width:${progWidth};background:${progColor}"></div></div>
+      <div class="agent-score-row">
+        <span>${grpoPhase === 0 ? "Sampling tokens…" : a.outcome}</span>
+        <strong>π=${(prob * 100).toFixed(0)}%</strong>
+      </div>
     `;
-    barsEl.appendChild(row);
-  }
+    grid.appendChild(card);
+  });
 
+  // Render advantage & probability chart
+  const chart = document.getElementById("grpo-adv-chart");
+  chart.innerHTML = "";
+  agents.forEach((a) => {
+    const adv = a.reward - meanR;
+    const magPct = Math.min(48, Math.abs(adv) * 22);
+    const barCls = adv >= 0 ? "adv-fill pos" : "adv-fill neg";
+    const showAdv = grpoPhase >= 2;
+    const row = document.createElement("div");
+    row.className = "adv-row";
+    row.innerHTML = `
+      <strong>${a.id}</strong>
+      <div class="adv-bar-bg">
+        <div class="adv-zero"></div>
+        <div class="${barCls}" style="width:${showAdv ? magPct : 0}%"></div>
+      </div>
+      <div class="adv-val">${showAdv ? `r=${a.reward.toFixed(2)} | A=${adv >= 0 ? "+" : ""}${adv.toFixed(2)}` : `r=${grpoPhase >= 1 ? a.reward.toFixed(2) : "…"}`}</div>
+    `;
+    chart.appendChild(row);
+  });
+
+  document.getElementById("grpo-mean-note").textContent =
+    grpoPhase >= 2
+      ? `Group mean μ = ${meanR.toFixed(2)} · Policy shifts probability mass toward positive-advantage trajectories (${grpoPhase === 3 ? "weights updated & synced to vLLM" : "computing gradients"}).`
+      : `Sampling G=4 parallel rollouts from the same prompt before computing group baseline μ.`;
+
+  // Mask visualization + sync animation
   document.getElementById("grpo-mask-viz").innerHTML = `
     <span class="mask-chip masked">system (mask=0)</span>
-    <span class="mask-chip masked">user: RGB₀ + 3D state (mask=0)</span>
-    <span class="mask-chip train">assistant: Turn 1 &lt;think&gt;+ACTION (mask=1)</span>
-    <span class="mask-chip masked">user: RGB₁ + reflection (mask=0)</span>
-    <span class="mask-chip train">assistant: Turn 2 &lt;think&gt;+ACTION (mask=1)</span>
-    <span class="mask-chip masked">user: task succeed! (mask=0)</span>
+    <span class="mask-chip masked">user: RGB₀+3D (mask=0)</span>
+    <span class="mask-chip train">assistant: Turn 1 (mask=1)</span>
+    <span class="mask-chip masked">user: RGB₁+feedback (mask=0)</span>
+    <span class="mask-chip train">assistant: Turn 2 (mask=1)</span>
   `;
 
+  const trainerNode = document.getElementById("sync-trainer");
+  const vllmNode = document.getElementById("sync-vllm");
+  const packet = document.getElementById("sync-packet");
+  trainerNode.classList.toggle("glow", grpoPhase === 2 || grpoPhase === 3);
+  vllmNode.classList.toggle("glow", grpoPhase === 0 || grpoPhase === 3);
+  packet.classList.toggle("sending", grpoPhase === 3);
+
   document.getElementById("grpo-formula").textContent =
-    `# src/open_r1/trainer/grpo_trainer_vllm.py\n` +
     `advantages = rewards - rewards.view(-1, G).mean(dim=1, keepdim=True)\n` +
     `per_token_loss = -torch.exp(logps - logps.detach()) * local_advantages\n` +
     `loss = ((per_token_loss * completion_mask).sum(dim=1) / 1e5).sum()`;
 }
 
-function initStudio() {
-  // Tab switching
+function advanceGrpoPhase() {
+  grpoPhase = (grpoPhase + 1) % 4;
+  if (grpoPhase === 0) {
+    grpoIterIdx = (grpoIterIdx + 1) % GRPO_ITERS.length;
+  }
+  renderGrpoFrame();
+}
+
+function startGrpoLoop() {
+  if (grpoTimer) clearInterval(grpoTimer);
+  grpoRunning = true;
+  document.getElementById("grpo-play").textContent = "Pause";
+  grpoTimer = setInterval(advanceGrpoPhase, 2600);
+}
+
+function stopGrpoLoop() {
+  if (grpoTimer) clearInterval(grpoTimer);
+  grpoTimer = null;
+  grpoRunning = false;
+  document.getElementById("grpo-play").textContent = "Play";
+}
+
+function initTabsAndGrpo() {
   const tabs = document.querySelectorAll('[role="tab"]');
   const panels = document.querySelectorAll("[data-panel]");
   tabs.forEach((tab) => {
@@ -524,74 +463,31 @@ function initStudio() {
       const target = tab.dataset.tab;
       tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
       panels.forEach((p) => { p.hidden = p.dataset.panel !== target; });
-      if (target === "workbench") drawWorkspace();
+      if (target === "grpo" && grpoRunning && !grpoTimer) startGrpoLoop();
     });
   });
 
-  // Task selector & controls
-  document.getElementById("sim-task").addEventListener("change", (e) => {
-    stopAutoplay();
-    currentTaskKey = e.target.value;
-    currentTurnIdx = 0;
-    renderWorkbench();
+  document.getElementById("grpo-play").addEventListener("click", () => {
+    if (grpoRunning) stopGrpoLoop();
+    else startGrpoLoop();
+  });
+  document.getElementById("grpo-step").addEventListener("click", () => {
+    stopGrpoLoop();
+    advanceGrpoPhase();
+  });
+  document.getElementById("grpo-replay").addEventListener("click", () => {
+    grpoPhase = 0;
+    grpoIterIdx = 0;
+    renderGrpoFrame();
+    startGrpoLoop();
   });
 
-  document.getElementById("sim-next").addEventListener("click", () => {
-    stopAutoplay();
-    const task = TASKS[currentTaskKey];
-    currentTurnIdx = (currentTurnIdx + 1) % task.turns.length;
-    renderWorkbench();
-  });
-
-  document.getElementById("sim-reset").addEventListener("click", () => {
-    stopAutoplay();
-    currentTurnIdx = 0;
-    renderWorkbench();
-  });
-
-  document.getElementById("sim-play").addEventListener("click", () => {
-    const btn = document.getElementById("sim-play");
-    if (playTimer !== null) {
-      stopAutoplay();
-      return;
-    }
-    const task = TASKS[currentTaskKey];
-    currentTurnIdx = 0;
-    renderWorkbench();
-    btn.textContent = "Pause";
-    playTimer = setInterval(() => {
-      if (currentTurnIdx + 1 >= task.turns.length) {
-        stopAutoplay();
-        return;
-      }
-      currentTurnIdx += 1;
-      renderWorkbench();
-    }, 1500);
-  });
-
-  // 3D orbit drag
-  const canvas = document.getElementById("workspace-canvas");
-  canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
-    lastMouse = { x: e.clientX, y: e.clientY };
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener("pointermove", (e) => {
-    if (!dragging || !lastMouse) return;
-    yaw += (e.clientX - lastMouse.x) * 0.008;
-    pitch = Math.max(0.12, Math.min(1.35, pitch + (e.clientY - lastMouse.y) * 0.006));
-    lastMouse = { x: e.clientX, y: e.clientY };
-    drawWorkspace();
-  });
-  canvas.addEventListener("pointerup", () => { dragging = false; lastMouse = null; });
-  canvas.addEventListener("pointercancel", () => { dragging = false; lastMouse = null; });
-
-  // GRPO & Contract tabs
-  document.getElementById("grpo-step-select").addEventListener("change", renderGRPO);
   document.getElementById("contract-prompt").textContent = CONTRACT_PROMPT;
-
-  renderWorkbench();
-  renderGRPO();
+  renderGrpoFrame();
+  startGrpoLoop();
 }
 
-document.addEventListener("DOMContentLoaded", initStudio);
+document.addEventListener("DOMContentLoaded", () => {
+  initTabsAndGrpo();
+  initWorkbench();
+});

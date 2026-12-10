@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="ReasoningVLM: Multi-step SFT + online GRPO for Qwen2.5-VL direct 10-DoF robotic manipulation in SimplerEnv.">
   <title>ReasoningVLM · SFT + Online GRPO for Direct VLM Robot Control</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css">
   <script type="module" src="studio.js"></script>
 </head>
 <body>
@@ -49,7 +49,7 @@
         <rect x="12" y="28" width="210" height="128" rx="12" fill="#eef5f0" stroke="#136444" stroke-width="1.8"/>
         <text x="28" y="56" font-size="12" font-weight="700" fill="#136444">1 · OBSERVATION &amp; 3D STATE</text>
         <text x="28" y="80" font-size="14" font-weight="700" fill="#142820">SimplerEnv Scene</text>
-        <text x="28" y="102" font-size="12" fill="#496357">• RGB image (280×280)</text>
+        <text x="28" y="102" font-size="12" fill="#496357">• RGB image (overhead cam)</text>
         <text x="28" y="120" font-size="12" fill="#496357">• Object 3D pos, dims, axes</text>
         <text x="28" y="138" font-size="12" fill="#496357">• Gripper frame (base)</text>
 
@@ -129,98 +129,134 @@
       <p class="label">Interactive Simulation Studio · 仿真选项卡</p>
       <h2>Inspect multi-turn VLM reasoning and robot execution</h2>
       <p class="subtle">
-        Switch between the interactive SimplerEnv workbench, GRPO group-advantage explorer, and 10-DoF action contract.
+        Real SimplerEnv (ManiSkill2 / SAPIEN) executions: each turn shows the exact RGB + 3D prompt input,
+        VLM <code>&lt;think&gt;</code> &amp; 10-DoF <code>ACTION:</code> planning, and the robot moving to the planned pose.
       </p>
 
       <div class="studio">
         <div class="selector">
           <div class="tab-bar" role="tablist" aria-label="Studio tabs">
-            <button type="button" role="tab" data-tab="workbench" aria-selected="true">Simulation Workbench · 仿真工作台</button>
-            <button type="button" role="tab" data-tab="grpo" aria-selected="false">GRPO Group Rollouts · 组内优势</button>
+            <button type="button" role="tab" data-tab="workbench" aria-selected="true">Simulation Workbench · SimplerEnv 仿真</button>
+            <button type="button" role="tab" data-tab="grpo" aria-selected="false">GRPO Multi-Agent Animation · 多 Agent 推理与更新</button>
             <button type="button" role="tab" data-tab="contract" aria-selected="false">10-DoF Action Contract · 动作协议</button>
           </div>
         </div>
 
-        <!-- TAB 1: SIMULATION WORKBENCH -->
+        <!-- TAB 1: REAL SIMPLERENV WORKBENCH -->
         <section class="simulation-panel" data-panel="workbench">
           <div class="simulation-toolbar">
             <label>
               SimplerEnv Task
-              <select id="sim-task" autocomplete="off">
-                <option value="move_near">google_robot_move_near_v0 · Move blue plastic bottle near coke can</option>
-                <option value="pick_coke">google_robot_pick_coke_can · Pick horizontal coke can</option>
-                <option value="open_drawer">google_robot_open_drawer · Open middle drawer</option>
-              </select>
+              <select id="sim-task" autocomplete="off"></select>
             </label>
             <div class="controls" role="group" aria-label="Simulation playback controls">
-              <button id="sim-play" type="button">Run episode</button>
+              <button id="sim-play-episode" type="button">Run full episode</button>
+              <button id="sim-play-turn" type="button">Replay turn (Plan → Move)</button>
               <button id="sim-next" type="button">Next turn</button>
               <button id="sim-reset" type="button">Reset</button>
             </div>
           </div>
 
           <nav class="simulation-stages controls" id="sim-turns" aria-label="Episode turns"></nav>
-          <p id="sim-status" role="status">Ready · Turn 1 of 4</p>
 
-          <div class="simulation-grid">
-            <figure class="trajectory-panel">
-              <figcaption>3D Workspace &amp; 10-DoF Gripper Target · Drag to orbit</figcaption>
-              <canvas id="workspace-canvas" width="960" height="420" aria-label="Interactive 3D SimplerEnv workspace"></canvas>
-              <div class="trajectory-legend">
-                <span class="leg-gripper">Current gripper</span>
-                <span class="leg-target">VLM 10-DoF target</span>
-                <span class="leg-path">7-DoF tracked path</span>
-                <span class="leg-obj">Target object</span>
-                <span class="leg-goal">Receptacle / Goal</span>
+          <div class="phase-strip" id="sim-phases" aria-label="Turn execution phases">
+            <span class="phase-pill" data-phase="input">1 · Input (RGB + 3D Prompt)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-phase="plan">2 · VLM Planning (&lt;think&gt; + ACTION)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-phase="exec">3 · SimplerEnv Execution (Robot Moves)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-phase="done">4 · Feedback &amp; Reward</span>
+          </div>
+
+          <p id="sim-status" role="status">Loading SimplerEnv rollouts…</p>
+
+          <div class="simpler-grid">
+            <!-- Left column: Real SimplerEnv visual (Input RGB + Execution Video) -->
+            <div class="sim-card visual-card">
+              <div class="visual-pair">
+                <figure class="media-box">
+                  <figcaption>Input Observation (Before Move)</figcaption>
+                  <img id="sim-input-img" alt="SimplerEnv RGB input before turn execution">
+                </figure>
+                <figure class="media-box">
+                  <figcaption id="sim-video-caption">SimplerEnv Execution (After Planning)</figcaption>
+                  <video id="sim-exec-video" muted playsinline preload="auto" controls aria-label="Real SimplerEnv robot execution"></video>
+                </figure>
               </div>
               <div class="telemetry-strip" id="sim-telemetry"></div>
-            </figure>
+              <h3 class="subhead">Input Scene Prompt (<code>prepare_prompt</code>)</h3>
+              <pre class="prompt-box"><code id="sim-prompt"></code></pre>
+            </div>
 
-            <section class="sim-card">
-              <h3>VLM Reasoning <code>&lt;think&gt;</code> &amp; Visual Feedback</h3>
-              <div class="turn-badge" id="sim-turn-badge">Turn 1 · Initial Geometric Analysis</div>
+            <!-- Right column: Planning (<think> + ACTION:) + Controller trace -->
+            <div class="sim-card">
+              <div class="turn-badge" id="sim-turn-badge">Turn 1</div>
+              <h3>VLM Reasoning <code>&lt;think&gt;</code></h3>
               <pre class="think-box"><code id="sim-think"></code></pre>
-              <h3 class="subhead">Closed-loop Environment Prompt</h3>
-              <pre class="feedback-box"><code id="sim-feedback"></code></pre>
-            </section>
 
-            <section class="sim-card">
-              <h3>Direct <code>ACTION:</code> &amp; 7-DoF Controller Trace</h3>
+              <h3 class="subhead">Planned 10-DoF Target (<code>ACTION:</code>)</h3>
               <pre class="action-box"><code id="sim-action"></code></pre>
               <div class="action-breakdown" id="sim-breakdown"></div>
-              <h3 class="subhead">Tracked 7-DoF <code>delta_action</code> &amp; Step Reward</h3>
+
+              <h3 class="subhead">7-DoF Controller &amp; SimplerEnv Feedback</h3>
               <pre class="controller-box"><code id="sim-controller"></code></pre>
-            </section>
+            </div>
           </div>
         </section>
 
-        <!-- TAB 2: GRPO GROUP ROLLOUTS -->
+        <!-- TAB 2: ANIMATED MULTI-AGENT GRPO DEMO -->
         <section class="simulation-panel" data-panel="grpo" hidden>
           <div class="simulation-toolbar">
-            <label>
-              Training Step Snapshot
-              <select id="grpo-step-select" autocomplete="off">
-                <option value="early">Step 12 · Early GRPO (high variance, exploration)</option>
-                <option value="mid">Step 65 · Mid GRPO (self-correction emerges)</option>
-                <option value="late">Step 113 · Converged GRPO (stable 10-DoF grasps)</option>
-              </select>
-            </label>
-            <div class="grpo-summary" id="grpo-summary"></div>
+            <div>
+              <h3 style="color:#e8fbf1;margin:0">Online Multi-Agent GRPO Cycle (<code>G = 4</code> Parallel Agents)</h3>
+              <small style="color:#b8d7c8">Watch 4 parallel vLLM+SimplerEnv agents reason simultaneously, receive environment scores, compute group advantages, and update Qwen2.5-VL.</small>
+            </div>
+            <div class="controls" role="group" aria-label="GRPO animation controls">
+              <button id="grpo-play" type="button">Pause</button>
+              <button id="grpo-step" type="button">Next phase</button>
+              <button id="grpo-replay" type="button">Replay</button>
+            </div>
           </div>
 
-          <div class="grpo-layout">
+          <div class="phase-strip" id="grpo-phases">
+            <span class="phase-pill" data-gphase="0">1 · Parallel Reasoning (多 Agent 同时推理)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-gphase="1">2 · SimplerEnv Rollout &amp; Scoring (仿真打分)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-gphase="2">3 · Group Advantage Aᵢ = rᵢ − μ (组内优势)</span>
+            <span class="phase-arrow">→</span>
+            <span class="phase-pill" data-gphase="3">4 · GRPO Update &amp; Weight Sync (策略更新与同步)</span>
+          </div>
+
+          <p id="grpo-anim-status" class="grpo-status-line" role="status"></p>
+
+          <div class="agents-grid" id="grpo-agents-grid"></div>
+
+          <div class="grpo-bottom-grid">
             <div class="sim-card">
-              <h3>Group Rollout Rewards &amp; Relative Advantages (<code>G = 8</code>)</h3>
-              <div id="grpo-bars" class="grpo-bars"></div>
-              <p class="card-note">
-                Advantages are computed per prompt group: <code>Aᵢ = rᵢ − mean(r₁..r₈)</code>.
-                Sequences exceeding <code>MAX_TOKEN_NUM − 200</code> (9800 tokens) receive a <code>−2.0</code> length penalty.
-              </p>
+              <h3>Group Advantage &amp; Policy Probability Shift (<code>Iter <span id="grpo-iter-num">1</span></code>)</h3>
+              <div id="grpo-adv-chart" class="grpo-adv-chart"></div>
+              <p class="card-note" id="grpo-mean-note"></p>
             </div>
             <div class="sim-card">
-              <h3>Multi-Turn <code>completion_mask</code> Gradient Attribution</h3>
-              <div id="grpo-mask-viz" class="mask-viz"></div>
-              <pre class="controller-box"><code id="grpo-formula"></code></pre>
+              <h3>GRPO Objective &amp; DeepSpeed ZeRO-3 → vLLM Sync</h3>
+              <div class="mask-viz" id="grpo-mask-viz"></div>
+              <div class="sync-diagram" id="grpo-sync-diagram">
+                <div class="sync-node" id="sync-trainer">
+                  <strong>GPUs 0–3 · DeepSpeed ZeRO-3</strong>
+                  <span>GRPO Masked Loss &amp; Adam Step</span>
+                </div>
+                <div class="sync-wire">
+                  <div class="sync-packet" id="sync-packet">Δθ</div>
+                  <small>GatheredParameters → update_weight</small>
+                </div>
+                <div class="sync-node" id="sync-vllm">
+                  <strong>GPUs 4–7 · vLLM + SimplerEnv</strong>
+                  <span>Load Updated Weights for Next Group</span>
+                </div>
+              </div>
+              <pre class="controller-box" style="margin-top:.7rem"><code id="grpo-formula"></code></pre>
             </div>
           </div>
         </section>
@@ -258,61 +294,17 @@
 
   <section class="wrap section" id="architecture">
     <p class="label">System Architecture</p>
-    <h2>Distributed online GRPO</h2>
-    <figure class="architecture">
-      <div class="architecture-map">
-        <section class="architecture-pool architecture-train" aria-label="Training pool">
-          <header><h3>Training pool</h3><span>GPU 0–3</span></header>
-          <div class="architecture-card">
-            <strong>GRPO trainer</strong>
-            <small>Qwen2.5-VL · DeepSpeed ZeRO-3</small>
-            <ol class="architecture-steps">
-              <li>Score grouped rollouts</li>
-              <li>Compute group-relative advantages</li>
-              <li>Update the policy with a token mask</li>
-            </ol>
-          </div>
-        </section>
-
-        <div class="architecture-ipc" aria-label="Trainer–worker communication">
-          <code>.vllm_comm</code>
-          <div class="architecture-route architecture-update">
-            <span>Rollout requests<br>Policy weights</span>
-            <span class="architecture-arrow forward" aria-hidden="true"></span>
-          </div>
-          <div class="architecture-route">
-            <span class="architecture-arrow backward" aria-hidden="true"></span>
-            <span>Model responses<br>Simulator feedback</span>
-          </div>
-        </div>
-
-        <section class="architecture-pool architecture-rollout" aria-label="Rollout and simulation pool">
-          <header><h3>Rollout &amp; simulation pool</h3><span>GPU 4–7</span></header>
-          <div class="architecture-loop">
-            <div class="architecture-card">
-              <strong>Policy inference</strong>
-              <small>vLLM · Qwen2.5-VL</small>
-              <p>Generate a target end-effector pose and gripper command.</p>
-            </div>
-            <div class="architecture-loop-links">
-              <div><span aria-hidden="true">↓</span> 10-value action target</div>
-              <div><span aria-hidden="true">↑</span> RGB &amp; state feedback</div>
-            </div>
-            <div class="architecture-card">
-              <strong>Physics simulation</strong>
-              <small>SimplerEnv · Google Robot</small>
-              <p>Convert the target to delta controls and step the environment.</p>
-            </div>
-          </div>
-          <p class="architecture-note">The trainer relays each action and observation through IPC.</p>
-        </section>
-      </div>
-      <figcaption>
-        Recommended 8-GPU layout. The SFT checkpoint initializes the policy, and the trainer
-        refreshes rollout weights when the optimizer step advances.
-        Diagram layout inspired by <a href="https://rlinf.readthedocs.io/en/latest/rst_source/concepts/overview.html">RLinf’s architecture overview</a>.
-      </figcaption>
-    </figure>
+    <h2>Decoupled 8-GPU DeepSpeed ZeRO-3 + vLLM Rollout Engine</h2>
+    <p>
+      To avoid memory contention between SimplerEnv rendering, vLLM KV-caches, and ZeRO-3 optimizer states,
+      ReasoningVLM decouples training ranks from rollout/simulation workers and synchronizes full model weights
+      after each optimizer step.
+    </p>
+    <div class="result-grid">
+      <div><strong>GPUs 0–3</strong><span>DeepSpeed ZeRO-3 CPU Offload · Qwen2.5-VL-7B GRPO updates</span></div>
+      <div><strong>GPUs 4–7</strong><span>vLLM + SimplerEnv workers · Online multi-turn generation &amp; physics</span></div>
+      <div><strong>G = 8</strong><span>Parallel multi-turn episodes per scene · Up to 5 closed-loop turns</span></div>
+    </div>
   </section>
 
   <section class="wrap section quickstart" id="quickstart">

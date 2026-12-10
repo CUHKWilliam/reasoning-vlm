@@ -13,9 +13,9 @@
   <a class="brand" href="#top">REASONING-VLM</a>
   <nav aria-label="Page sections">
     <a href="#method">Method</a>
-    <a href="#studio">Simulation Studio</a>
+    <a href="#studio">SimplerEnv Run</a>
+    <a href="#grpo-demo">GRPO Training Demo</a>
     <a href="#architecture">System</a>
-    <a href="#quickstart">Quickstart</a>
   </nav>
 </header>
 
@@ -31,8 +31,8 @@
       <code>ACTION: np.array([...])</code> executed closed-loop by a bounded delta controller.
     </p>
     <div class="actions">
-      <a class="button primary" href="#studio">Explore Simulation Studio</a>
-      <a class="button" href="#architecture">8-GPU GRPO Architecture</a>
+      <a class="button primary" href="#studio">Run SimplerEnv Demo</a>
+      <a class="button" href="#grpo-demo">Watch GRPO Training Animation</a>
       <a class="button" href="https://github.com/CUHKWilliam/ReasoningVLM-release">GitHub</a>
     </div>
 
@@ -136,8 +136,7 @@
       <div class="studio">
         <div class="selector">
           <div class="tab-bar" role="tablist" aria-label="Studio tabs">
-            <button type="button" role="tab" data-tab="workbench" aria-selected="true">Simulation Workbench · SimplerEnv 仿真</button>
-            <button type="button" role="tab" data-tab="grpo" aria-selected="false">GRPO Multi-Agent Animation · 多 Agent 推理与更新</button>
+            <button type="button" role="tab" data-tab="workbench" aria-selected="true">SimplerEnv Closed-Loop Run · 仿真闭环运行</button>
             <button type="button" role="tab" data-tab="contract" aria-selected="false">10-DoF Action Contract · 动作协议</button>
           </div>
         </div>
@@ -150,9 +149,9 @@
               <select id="sim-task" autocomplete="off"></select>
             </label>
             <div class="controls" role="group" aria-label="Simulation playback controls">
-              <button id="sim-play-episode" type="button">Run full episode</button>
-              <button id="sim-play-turn" type="button">Replay turn (Plan → Move)</button>
-              <button id="sim-next" type="button">Next turn</button>
+              <button id="sim-play-episode" type="button">Run Full Episode</button>
+              <button id="sim-play-turn" type="button">Run Turn (Plan → Move)</button>
+              <button id="sim-next" type="button">Next Turn</button>
               <button id="sim-reset" type="button">Reset</button>
             </div>
           </div>
@@ -172,17 +171,19 @@
           <p id="sim-status" role="status">Loading SimplerEnv rollouts…</p>
 
           <div class="simpler-grid">
-            <!-- Left column: Real SimplerEnv visual (Input RGB + Execution Video) -->
+            <!-- Left column: Single seamless SimplerEnv live-run viewport -->
             <div class="sim-card visual-card">
-              <div class="visual-pair">
-                <figure class="media-box">
-                  <figcaption>Input Observation (Before Move)</figcaption>
-                  <img id="sim-input-img" alt="SimplerEnv RGB input before turn execution">
-                </figure>
-                <figure class="media-box">
-                  <figcaption id="sim-video-caption">SimplerEnv Execution (After Planning)</figcaption>
-                  <video id="sim-exec-video" muted playsinline preload="auto" controls aria-label="Real SimplerEnv robot execution"></video>
-                </figure>
+              <div class="sim-viewport">
+                <div class="viewport-hud">
+                  <span class="hud-env" id="sim-hud-env">SimplerEnv</span>
+                  <span class="hud-state" id="sim-hud-state">READY</span>
+                </div>
+                <img id="sim-input-img" class="viewport-layer" alt="SimplerEnv current observation">
+                <video id="sim-exec-video" class="viewport-layer" muted playsinline preload="auto" aria-label="SimplerEnv robot execution"></video>
+                <div class="viewport-overlay" id="sim-viewport-overlay" hidden>
+                  <span class="pulse-dot"></span>
+                  <span id="sim-overlay-text">VLM Planning…</span>
+                </div>
               </div>
               <div class="telemetry-strip" id="sim-telemetry"></div>
               <h3 class="subhead">Input Scene Prompt (<code>prepare_prompt</code>)</h3>
@@ -205,12 +206,53 @@
           </div>
         </section>
 
-        <!-- TAB 2: ANIMATED MULTI-AGENT GRPO DEMO -->
-        <section class="simulation-panel" data-panel="grpo" hidden>
+        <!-- TAB 2: 10-DOF ACTION CONTRACT -->
+        <section class="simulation-panel" data-panel="contract" hidden>
+          <div class="contract-grid">
+            <div class="sim-card">
+              <h3>Input Prompt Schema (<code>prepare_prompt</code>)</h3>
+              <pre><code id="contract-prompt"></code></pre>
+            </div>
+            <div class="sim-card">
+              <h3>10-DoF Action Vector &amp; Controller Bounds</h3>
+              <table class="spec-table">
+                <thead>
+                  <tr><th>Index</th><th>Field</th><th>Frame / Meaning</th><th>Controller Handling</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>0..2</code></td><td><code>x, y, z</code></td><td>Gripper center in robot base frame (m)</td><td><code>clip(target - curr, ±0.03)</code></td></tr>
+                  <tr><td><code>3..5</code></td><td><code>long_axis</code></td><td>Unit vector along gripper approach direction</td><td>Rigid 3D rotation via <code>estimateAffine3D</code></td></tr>
+                  <tr><td><code>6..8</code></td><td><code>binormal</code></td><td>Unit vector along finger opening/closing axis</td><td>Clipped Euler <code>Δrot ∈ [-0.09, +0.09]</code></td></tr>
+                  <tr><td><code>9</code></td><td><code>gripper</code></td><td><code>0</code> = open, <code>1</code> = close</td><td>Mapped to Google Robot <code>-1 / +1</code> or WidowX <code>+1 / -1</code></td></tr>
+                </tbody>
+              </table>
+              <p class="card-note">
+                Each <code>ACTION:</code> line is parsed safely with regex float extraction (<code>get_actions_from_response</code>)
+                and tracked for up to <code>max_step_cnt = 50</code> physics steps until <code>‖action[:6]‖ &lt; 0.005</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ALWAYS-VISIBLE MULTI-AGENT GRPO TRAINING ANIMATION -->
+  <section class="studio-band section" id="grpo-demo" style="padding-top:0">
+    <div class="wrap">
+      <p class="label">Online GRPO Training Animation · 多 Agent 并行推理与策略更新</p>
+      <h2>How Multi-Agent Online GRPO Updates the VLM Policy</h2>
+      <p class="subtle">
+        Four parallel vLLM + SimplerEnv agents sample trajectories simultaneously on the same scene,
+        receive verifiable physics rewards, compute group-relative advantages <code>Aᵢ = rᵢ − μ</code>,
+        and sync DeepSpeed ZeRO-3 updates back to vLLM.
+      </p>
+      <div class="studio">
+        <section class="simulation-panel">
           <div class="simulation-toolbar">
             <div>
               <h3 style="color:#e8fbf1;margin:0">Online Multi-Agent GRPO Cycle (<code>G = 4</code> Parallel Agents)</h3>
-              <small style="color:#b8d7c8">Watch 4 parallel vLLM+SimplerEnv agents reason simultaneously, receive environment scores, compute group advantages, and update Qwen2.5-VL.</small>
+              <small style="color:#b8d7c8">Auto-playing live training cycle · click Next phase or Replay to inspect each step.</small>
             </div>
             <div class="controls" role="group" aria-label="GRPO animation controls">
               <button id="grpo-play" type="button">Pause</button>
@@ -260,34 +302,6 @@
             </div>
           </div>
         </section>
-
-        <!-- TAB 3: 10-DOF ACTION CONTRACT -->
-        <section class="simulation-panel" data-panel="contract" hidden>
-          <div class="contract-grid">
-            <div class="sim-card">
-              <h3>Input Prompt Schema (<code>prepare_prompt</code>)</h3>
-              <pre><code id="contract-prompt"></code></pre>
-            </div>
-            <div class="sim-card">
-              <h3>10-DoF Action Vector &amp; Controller Bounds</h3>
-              <table class="spec-table">
-                <thead>
-                  <tr><th>Index</th><th>Field</th><th>Frame / Meaning</th><th>Controller Handling</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td><code>0..2</code></td><td><code>x, y, z</code></td><td>Gripper center in robot base frame (m)</td><td><code>clip(target - curr, ±0.03)</code></td></tr>
-                  <tr><td><code>3..5</code></td><td><code>long_axis</code></td><td>Unit vector along gripper approach direction</td><td>Rigid 3D rotation via <code>estimateAffine3D</code></td></tr>
-                  <tr><td><code>6..8</code></td><td><code>binormal</code></td><td>Unit vector along finger opening/closing axis</td><td>Clipped Euler <code>Δrot ∈ [-0.09, +0.09]</code></td></tr>
-                  <tr><td><code>9</code></td><td><code>gripper</code></td><td><code>0</code> = open, <code>1</code> = close</td><td>Mapped to Google Robot <code>-1 / +1</code> or WidowX <code>+1 / -1</code></td></tr>
-                </tbody>
-              </table>
-              <p class="card-note">
-                Each <code>ACTION:</code> line is parsed safely with regex float extraction (<code>get_actions_from_response</code>)
-                and tracked for up to <code>max_step_cnt = 50</code> physics steps until <code>‖action[:6]‖ &lt; 0.005</code>.
-              </p>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
   </section>
@@ -304,41 +318,6 @@
       <div><strong>GPUs 0–3</strong><span>DeepSpeed ZeRO-3 CPU Offload · Qwen2.5-VL-7B GRPO updates</span></div>
       <div><strong>GPUs 4–7</strong><span>vLLM + SimplerEnv workers · Online multi-turn generation &amp; physics</span></div>
       <div><strong>G = 8</strong><span>Parallel multi-turn episodes per scene · Up to 5 closed-loop turns</span></div>
-    </div>
-  </section>
-
-  <section class="wrap section quickstart" id="quickstart">
-    <p class="label">Reproducibility</p>
-    <h2>Environment Setup &amp; Launch Commands</h2>
-    <div class="quickstart-grid">
-      <div class="qs-card">
-        <h3>1. One-Shot Environment Setup</h3>
-        <pre><code>bash scripts/setup_env.sh
-conda activate reasoning_vlm
-python -c "import torch, transformers, trl, vllm, simpler_env, open_r1; print('OK')"</code></pre>
-      </div>
-      <div class="qs-card">
-        <h3>2. Launch vLLM + SimplerEnv Workers (Terminal 1)</h3>
-        <pre><code>MODEL_ID=/path/to/Qwen2.5-VL-7B-sft-simpler \
-SIMPLER_ENV_NAMES="google_robot_move_near_v0" \
-GPU_OFFSET=4 NUM_PROCESSES=4 \
-bash scripts/dist_run_vllm_services.sh</code></pre>
-      </div>
-      <div class="qs-card">
-        <h3>3. Launch Multi-Step Online GRPO (Terminal 2)</h3>
-        <pre><code>MODEL_PATH=/path/to/Qwen2.5-VL-7B-sft-simpler \
-OUTPUT_DIR=./outputs/qwen2.5_vl_7b_grpo_move_near \
-SIMPLER_ENV_NAMES="google_robot_move_near_v0" \
-TRAIN_GPUS=0,1,2,3 NPROC_PER_NODE=4 \
-bash scripts/train_vlm_simpler.sh</code></pre>
-      </div>
-      <div class="qs-card">
-        <h3>4. Single-GPU Evaluation</h3>
-        <pre><code>CUDA_VISIBLE_DEVICES=0 python scripts/eval_single_scene.py \
-  --model_path ./outputs/qwen2.5_vl_7b_grpo_move_near/checkpoint-100 \
-  --env google_robot_move_near_v0 \
-  --num_episodes 10</code></pre>
-      </div>
     </div>
   </section>
 </main>

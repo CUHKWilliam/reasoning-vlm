@@ -35,10 +35,10 @@ function setWorkbenchPhase(phase) {
     el.classList.toggle("active", pIdx === idx);
     el.classList.toggle("done", pIdx < idx);
   });
-  const boxes = document.querySelectorAll(".media-box");
-  if (boxes.length >= 2) {
-    boxes[0].classList.toggle("highlight", phase === "input");
-    boxes[1].classList.toggle("highlight", phase === "exec" || phase === "done");
+  const vp = document.querySelector(".sim-viewport");
+  if (vp) {
+    vp.classList.remove("state-input", "state-plan", "state-exec", "state-done");
+    vp.classList.add(`state-${phase}`);
   }
 }
 
@@ -71,14 +71,20 @@ function renderTurnUI(autoPlaySequence = true) {
     turnsNav.appendChild(btn);
   });
 
-  // Load real pre-turn RGB input & execution MP4
+  // Single seamless SimplerEnv viewport (no video player chrome)
   const inputImg = document.getElementById("sim-input-img");
   const video = document.getElementById("sim-exec-video");
+  const hudEnv = document.getElementById("sim-hud-env");
+  const hudState = document.getElementById("sim-hud-state");
+  const overlay = document.getElementById("sim-viewport-overlay");
+  const overlayText = document.getElementById("sim-overlay-text");
+
   inputImg.src = `${basePath}/${turn.input_image}`;
   video.pause();
-  video.poster = `${basePath}/${turn.input_image}`;
+  video.classList.remove("visible");
   video.src = `${basePath}/${turn.exec_video}`;
   video.load();
+  if (hudEnv) hudEnv.textContent = `${task.env_name} · Turn ${activeTurnIdx + 1}/${task.turns.length}`;
 
   document.getElementById("sim-turn-badge").textContent = `${turn.label} · ${task.env_name}`;
   document.getElementById("sim-prompt").textContent = turn.input_prompt;
@@ -105,6 +111,9 @@ function renderTurnUI(autoPlaySequence = true) {
 
   if (!autoPlaySequence) {
     setWorkbenchPhase("done");
+    if (hudState) { hudState.textContent = turn.done ? "SUCCESS" : "READY"; hudState.className = "hud-state"; }
+    if (overlay) overlay.hidden = true;
+    inputImg.src = `${basePath}/${turn.after_image}`;
     document.getElementById("sim-think").textContent = turn.think;
     document.getElementById("sim-action").textContent = turn.action_line;
     document.getElementById("sim-controller").textContent = ctrlText;
@@ -113,34 +122,64 @@ function renderTurnUI(autoPlaySequence = true) {
     return;
   }
 
-  // Animated 3-phase flow: 1. Input -> 2. Planning (<think> + ACTION) -> 3. Robot moves in SimplerEnv video!
+  // Seamless closed-loop run: 1. Observe -> 2. Stream <think> + ACTION -> 3. Robot moves in-place -> 4. Feedback
   setWorkbenchPhase("input");
+  if (hudState) { hudState.textContent = "OBSERVING"; hudState.className = "hud-state"; }
+  if (overlay) { overlay.hidden = false; overlayText.textContent = "Reading RGB + 3D object frames…"; }
   document.getElementById("sim-think").textContent = "Reading RGB observation + 3D geometric prompt…";
   document.getElementById("sim-action").textContent = "Waiting for <think> reasoning…";
   document.getElementById("sim-controller").textContent = "Controller idle — awaiting planned 10-DoF target…";
   document.getElementById("sim-status").textContent =
-    `[Phase 1/3 · Input] Feeding SimplerEnv RGB + 3D scene state for Turn ${activeTurnIdx + 1}…`;
+    `[Phase 1/3 · Observe] Feeding SimplerEnv RGB + 3D scene state for Turn ${activeTurnIdx + 1}…`;
 
   turnTimers.push(setTimeout(() => {
     setWorkbenchPhase("plan");
-    document.getElementById("sim-think").textContent = turn.think;
-    document.getElementById("sim-action").textContent = turn.action_line;
+    if (hudState) { hudState.textContent = "VLM PLANNING"; hudState.className = "hud-state planning"; }
+    if (overlay) { overlay.hidden = false; overlayText.textContent = "Generating <think> & 10-DoF ACTION…"; }
+    // Live token-streaming reveal for <think>
+    const fullThink = turn.think;
+    const thinkEl = document.getElementById("sim-think");
+    const chunks = 12;
+    for (let k = 1; k <= chunks; k++) {
+      turnTimers.push(setTimeout(() => {
+        const cut = Math.ceil((fullThink.length * k) / chunks);
+        thinkEl.textContent = fullThink.slice(0, cut) + (k < chunks ? " ▍" : "");
+      }, k * 65));
+    }
+    turnTimers.push(setTimeout(() => {
+      document.getElementById("sim-action").textContent = turn.action_line;
+    }, chunks * 65 + 40));
     document.getElementById("sim-status").textContent =
-      `[Phase 2/3 · Planning] VLM emitted <think> + 10-DoF ACTION target. Dispatching to 7-DoF controller…`;
-  }, 650));
+      `[Phase 2/3 · Planning] VLM generating geometric CoT <think> and 10-DoF ACTION target…`;
+  }, 550));
 
   turnTimers.push(setTimeout(() => {
     setWorkbenchPhase("exec");
+    if (hudState) { hudState.textContent = `EXECUTING · 0/${turn.substeps}`; hudState.className = "hud-state executing"; }
+    if (overlay) overlay.hidden = true;
     document.getElementById("sim-controller").textContent = ctrlText;
     document.getElementById("sim-status").textContent =
       `[Phase 3/3 · SimplerEnv Execution] Robot tracking planned 10-DoF pose (${turn.substeps} physics steps)…`;
+    video.classList.add("visible");
     video.currentTime = 0;
+    video.ontimeupdate = () => {
+      if (hudState && video.duration > 0) {
+        const curStep = Math.min(turn.substeps, Math.max(1, Math.round((video.currentTime / video.duration) * turn.substeps)));
+        hudState.textContent = `EXECUTING · ${curStep}/${turn.substeps}`;
+      }
+    };
     const playPromise = video.play();
     if (playPromise && playPromise.catch) playPromise.catch(() => {});
   }, 1550));
 
   video.onended = () => {
+    inputImg.src = `${basePath}/${turn.after_image}`;
+    video.classList.remove("visible");
     setWorkbenchPhase("done");
+    if (hudState) {
+      hudState.textContent = turn.done ? "TASK SUCCEEDED ✓" : `TURN ${activeTurnIdx + 1} COMPLETE`;
+      hudState.className = "hud-state executing";
+    }
     document.getElementById("sim-status").textContent =
       `[Done] Turn ${activeTurnIdx + 1}/${task.turns.length} complete · ${turn.done ? "TASK SUCCEEDED (reward = 1.00)" : `reward = ${Number(turn.reward).toFixed(2)}`}`;
     if (episodePlaying) {

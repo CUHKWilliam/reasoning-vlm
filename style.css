@@ -277,6 +277,45 @@ pre {
 .qs-card { background: white; border: 1px solid var(--border); border-radius: .55rem; padding: .95rem; }
 .qs-card h3 { margin-bottom: .6rem; color: var(--ink); }
 
+.sim-viewport {
+  position: relative; width: 100%; aspect-ratio: 5 / 4;
+  background: #07120e; border: 2px solid #2f4d41; border-radius: .5rem;
+  overflow: hidden; transition: border-color .25s ease, box-shadow .25s ease;
+}
+.sim-viewport.state-input { border-color: #6bd4a5; }
+.sim-viewport.state-plan { border-color: var(--amber); box-shadow: 0 0 18px rgba(247, 201, 72, .22); }
+.sim-viewport.state-exec { border-color: var(--accent); box-shadow: 0 0 20px rgba(57, 216, 152, .28); }
+.sim-viewport.state-done { border-color: #39d898; }
+.viewport-layer {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+}
+#sim-exec-video { opacity: 0; transition: opacity .15s ease; pointer-events: none; }
+#sim-exec-video.visible { opacity: 1; }
+.viewport-hud {
+  position: absolute; top: .55rem; left: .6rem; right: .6rem; z-index: 3;
+  display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+  pointer-events: none;
+}
+.hud-env, .hud-state {
+  padding: .22rem .55rem; border-radius: .35rem; font-size: .72rem; font-weight: 700;
+  font-family: ui-monospace, monospace; background: rgba(7, 18, 14, .82);
+  border: 1px solid rgba(159, 224, 190, .35); color: #e8fbf1;
+}
+.hud-state.planning { border-color: var(--amber); color: var(--amber); }
+.hud-state.executing { border-color: var(--accent); color: var(--accent); }
+.viewport-overlay {
+  position: absolute; bottom: .6rem; left: .6rem; z-index: 3;
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .3rem .65rem; border-radius: 999px;
+  background: rgba(7, 18, 14, .86); border: 1px solid rgba(247, 201, 72, .65);
+  color: #fff6d6; font-size: .76rem; font-weight: 650;
+}
+.pulse-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--amber);
+  animation: pulseDot 1s infinite ease-in-out;
+}
+@keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
+
 footer.wrap { display: flex; gap: 1.25rem; flex-wrap: wrap; border-top: 1px solid var(--border); padding-block: 1.35rem; }
 
 @media (max-width: 980px) {
